@@ -118,7 +118,9 @@ test("WebAssembly uses a pinned Wasmtime runtime with fuel, memory and project-o
     "bin/tool.wasm",
     "--help"
   ]);
-  assert.equal(createRuntimeCommand("wasm", "src/tool.wat", []).command[7], "src/tool.wat");
+  const watCommand = createRuntimeCommand("wasm", "src/tool.wat", []).command;
+  assert.equal(watCommand[0], "/usr/local/bin/wasmtime");
+  assert.equal(watCommand[8], "src/tool.wat");
 });
 
 test("the new runtime images remain in the approved allowlist", () => {
