@@ -40,7 +40,8 @@ object ToolProjectAnalyzer {
         "main.sh", "run.sh", "start.sh",
         "index.php", "main.php",
         "main.rb", "main.pl", "main.lua",
-        "main.r", "index.r"
+        "main.r", "index.r",
+        "main.c", "main.cc", "main.cpp", "main.cxx"
     )
 
     fun analyze(paths: Set<String>, fileContents: Map<String, String> = emptyMap()): ProjectAnalysis {
@@ -75,7 +76,10 @@ object ToolProjectAnalyzer {
         if (entries.any { it.endsWith(".lua", true) }) technologies += "Lua"
         if (entries.any { it.endsWith(".r", true) } || pathText.contains(".r ")) technologies += "R"
         if (entries.any { it.endsWith(".sh", true) || it.endsWith(".bash", true) }) technologies += "Shell"
-        if (Regex("""(?i)\.(c|cc|cpp|h|hpp)$""").containsMatchIn(pathText)) technologies += "C/C++"
+        val hasNativeSources = normalized.any { path ->
+            listOf(".c", ".cc", ".cpp", ".cxx", ".h", ".hpp").any(path::endsWith)
+        }
+        if (hasNativeSources) technologies += "C/C++"
         if ("dockerfile" in manifests || "docker-compose.yml" in manifests) technologies += "Docker/OCI"
 
         val risks = linkedSetOf<ProjectRisk>()
@@ -83,7 +87,9 @@ object ToolProjectAnalyzer {
         if (Regex("""(?i)(curl|wget)\b[^\n|]*\|\s*(sh|bash)""").containsMatchIn(text)) risks += ProjectRisk.SHELL_PIPE_DOWNLOAD
         if (Regex("""(?i)\b(sudo|doas|su -c|privileged:\s*true)\b""").containsMatchIn(text)) risks += ProjectRisk.PRIVILEGE_ESCALATION
         if (Regex("""(?i)(ghp_[a-z0-9]{20,}|github_pat_[a-z0-9_]{20,}|-----begin (rsa |ec )?private key-----|api[_-]?key\s*[:=]\s*["'][^"']{12,})""").containsMatchIn(text)) risks += ProjectRisk.SECRET_MATERIAL
-        if (Regex("""(?i)\.(c|cc|cpp|h|hpp|rs|go)$""").containsMatchIn(pathText)) risks += ProjectRisk.NATIVE_BUILD
+        if (hasNativeSources || normalized.any { it.endsWith(".rs") || it.endsWith(".go") }) {
+            risks += ProjectRisk.NATIVE_BUILD
+        }
         if (Regex("""(?i)(install\.sh|bootstrap\.sh|setup\.sh)""").containsMatchIn(pathText)) risks += ProjectRisk.NETWORK_BOOTSTRAP
 
         val summary = mutableListOf<String>()
