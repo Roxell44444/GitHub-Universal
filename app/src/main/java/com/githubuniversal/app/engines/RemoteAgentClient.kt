@@ -219,6 +219,7 @@ object RemoteAgentClient {
         runtime: String,
         entrypoint: String,
         allowNetwork: Boolean = false,
+        installDependencies: Boolean = false,
         timeoutSeconds: Int = 300,
         memoryMiB: Int = 1024,
         cpus: Double = 1.0
@@ -230,6 +231,7 @@ object RemoteAgentClient {
             .put("entrypoint", entrypoint)
             .put("args", JSONArray())
             .put("allowNetwork", allowNetwork)
+            .put("installDependencies", installDependencies)
             .put("timeoutSeconds", timeoutSeconds)
             .put("memoryMiB", memoryMiB)
             .put("cpus", cpus)
