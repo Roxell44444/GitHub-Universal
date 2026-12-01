@@ -45,6 +45,7 @@ import com.githubuniversal.app.analysis.InstallationPlanner
 import com.githubuniversal.app.data.FavoriteStore
 import com.githubuniversal.app.data.GitHubApi
 import com.githubuniversal.app.data.GitHubRepository
+import com.githubuniversal.app.data.RepositoryArchiveManager
 import com.githubuniversal.app.data.RepositoryInspection
 import com.githubuniversal.app.device.DeviceProbe
 import kotlinx.coroutines.launch
@@ -92,6 +93,8 @@ private fun GitHubUniversalApp() {
     var inspection by remember { mutableStateOf<RepositoryInspection?>(null) }
     var searching by remember { mutableStateOf(false) }
     var analyzing by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf(false) }
+    var preparedMessage by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
     fun toggleFavorite(repository: GitHubRepository) {
@@ -104,6 +107,7 @@ private fun GitHubUniversalApp() {
     fun openRepository(repository: GitHubRepository) {
         selected = repository
         inspection = null
+        preparedMessage = null
         error = null
         tab = AppTab.PREPARE
     }
@@ -119,6 +123,29 @@ private fun GitHubUniversalApp() {
                 error = exception.message ?: "No se pudo completar la búsqueda."
             } finally {
                 searching = false
+            }
+        }
+    }
+
+    fun prepareSelectedFiles() {
+        val repository = selected
+        val currentInspection = inspection
+        if (repository == null || currentInspection == null) {
+            error = "Analiza primero el proyecto para fijar la versión exacta que se preparará."
+            return
+        }
+        scope.launch {
+            downloading = true
+            error = null
+            preparedMessage = null
+            try {
+                val prepared = RepositoryArchiveManager.prepare(context, repository, currentInspection.commitSha)
+                preparedMessage = "Proyecto preparado: " + prepared.extractedFiles +
+                    " archivos, " + (prepared.extractedBytes / (1024 * 1024)) + " MB. Guardado en el espacio privado de la aplicación."
+            } catch (exception: Exception) {
+                error = exception.message ?: "No se pudieron preparar los archivos."
+            } finally {
+                downloading = false
             }
         }
     }
@@ -189,8 +216,11 @@ private fun GitHubUniversalApp() {
                     repository = selected,
                     inspection = inspection,
                     analyzing = analyzing,
+                    downloading = downloading,
+                    preparedMessage = preparedMessage,
                     error = error,
-                    onAnalyze = ::analyzeSelected
+                    onAnalyze = ::analyzeSelected,
+                    onPrepareFiles = ::prepareSelectedFiles
                 )
                 AppTab.RUN -> RunScreen()
             }
@@ -329,8 +359,11 @@ private fun PrepareScreen(
     repository: GitHubRepository?,
     inspection: RepositoryInspection?,
     analyzing: Boolean,
+    downloading: Boolean,
+    preparedMessage: String?,
     error: String?,
-    onAnalyze: () -> Unit
+    onAnalyze: () -> Unit,
+    onPrepareFiles: () -> Unit
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -361,6 +394,7 @@ private fun PrepareScreen(
         }
         DeviceCard()
         if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
+        if (preparedMessage != null) Text(preparedMessage, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
         if (inspection != null) {
             val report = inspection.report
             Card(Modifier.fillMaxWidth()) {
@@ -397,6 +431,11 @@ private fun PrepareScreen(
                     }
                     Text(plan.explanation, style = MaterialTheme.typography.bodySmall)
                     Text("Siguiente paso: " + report.nextStep, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(4.dp))
+                    Button(onClick = onPrepareFiles, enabled = !downloading) {
+                        Text(if (downloading) "Preparando archivos…" else "Descargar y preparar archivos")
+                    }
+                    Text("La preparación descarga el proyecto en el espacio privado y nunca ejecuta sus scripts.", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
