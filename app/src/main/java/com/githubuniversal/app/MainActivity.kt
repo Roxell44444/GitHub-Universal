@@ -602,7 +602,7 @@ private fun RunScreen(
     val entrypoint = inspection?.project?.entrypointCandidates?.firstOrNull { path ->
         when {
             path.endsWith(".py", true) -> projectTechnology.any { it.equals("Python", true) }
-            path.endsWith(".js", true) || path.endsWith(".mjs", true) -> projectTechnology.any { it.equals("Node.js", true) }
+            path.endsWith(".js", true) || path.endsWith(".mjs", true) || path.endsWith(".cjs", true) -> projectTechnology.any { it.equals("Node.js", true) }
             path.endsWith(".go", true) -> projectTechnology.any { it.equals("Go", true) }
             path.endsWith(".php", true) -> projectTechnology.any { it.equals("PHP", true) }
             path.endsWith(".rb", true) -> projectTechnology.any { it.equals("Ruby", true) }

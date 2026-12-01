@@ -6,14 +6,18 @@ import { RUNTIMES, buildDockerArgs, createRuntimeCommand } from "../src/runtime-
 const sha = "0123456789abcdef0123456789abcdef01234567";
 
 test("accepts a valid pinned Python job and defaults network to disabled", () => {
-  const job = validateJobRequest({ repo: "owner/tool", sha, runtime: "python", entrypoint: "src/main.py" });
+  const job = validateJobRequest({
+    repo: "owner/tool", sha, runtime: "python", entrypoint: "src/main.py"
+  });
   assert.equal(job.repo, "owner/tool");
   assert.equal(job.allowNetwork, false);
   assert.equal(job.timeoutSeconds, 300);
 });
 
 test("rejects a moving branch name instead of a full commit SHA", () => {
-  assert.throws(() => validateJobRequest({ repo:"owner/tool", sha:"main", runtime:"python", entrypoint:"main.py" }));
+  assert.throws(() => validateJobRequest({
+    repo: "owner/tool", sha: "main", runtime: "python", entrypoint: "main.py"
+  }));
 });
 
 test("rejects path traversal, absolute paths and drive paths", () => {
@@ -23,7 +27,9 @@ test("rejects path traversal, absolute paths and drive paths", () => {
 });
 
 test("rejects unapproved runtime names", () => {
-  assert.throws(() => validateJobRequest({ repo:"owner/tool", sha, runtime:"docker", entrypoint:"Dockerfile" }));
+  assert.throws(() => validateJobRequest({
+    repo: "owner/tool", sha, runtime: "docker", entrypoint: "Dockerfile"
+  }));
 });
 
 test("requires explicit opt-in for networked execution", () => {
@@ -70,8 +76,10 @@ test("rejects unapproved images and dangerous resource values", () => {
   }));
   assert.throws(() => buildDockerArgs({
     containerName:"ghu-test", image:RUNTIMES.python.image,
-    sourceDirectory:"/tmp/ghu-source", outputDirectory:"/tmp/ghu-output", command:["python"], memoryMiB:65536
+    sourceDirectory:"/tmp/ghu-source", outputDirectory:"/tmp/ghu-output",
+    command:["python"], memoryMiB:65536
   }));
+});
 
 test("supports R Julia Dart and Swift entrypoints using fixed runtime images", () => {
   const cases = [
@@ -101,6 +109,4 @@ test("the new runtime images remain in the approved allowlist", () => {
   for (const name of ["r", "julia", "dart", "swift", "dotnet"]) {
     assert.ok(RUNTIMES[name].image.length > 0);
   }
-});
-
 });

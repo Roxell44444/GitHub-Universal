@@ -65,7 +65,10 @@ object ToolProjectAnalyzer {
         if (manifests.any { it in setOf("requirements.txt", "pyproject.toml", "setup.py", "pipfile") } ||
             entries.any { it.endsWith(".py", true) }
         ) technologies += "Python"
-        if ("package.json" in manifests || entries.any { it.endsWith(".js", true) || it.endsWith(".ts", true) }) {
+        if ("package.json" in manifests || entries.any {
+            it.endsWith(".js", true) || it.endsWith(".mjs", true) ||
+                it.endsWith(".cjs", true) || it.endsWith(".ts", true)
+        }) {
             technologies += "Node.js"
         }
         if (manifests.any { it in setOf("pom.xml", "build.gradle", "build.gradle.kts") } ||
@@ -87,7 +90,7 @@ object ToolProjectAnalyzer {
         if (entries.any { it.endsWith(".dart", true) } || "pubspec.yaml" in manifests) technologies += "Dart"
         if (entries.any { it.endsWith(".swift", true) } || "package.swift" in manifests) technologies += "Swift"
         if (entries.any { it.endsWith(".csproj", true) || it.endsWith(".cs", true) } ||
-            normalized.any { it.endsWith(".sln") }
+            normalized.any { it.endsWith(".sln") || it.endsWith(".cs") }
         ) technologies += ".NET"
         if ("dockerfile" in manifests || "docker-compose.yml" in manifests) technologies += "Docker/OCI"
 
