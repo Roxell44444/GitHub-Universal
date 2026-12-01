@@ -1,0 +1,12 @@
+{
+  "name": "github-universal-pc-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Optional self-hosted PC execution agent for GitHub Universal",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/agent.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

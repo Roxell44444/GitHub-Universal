@@ -1,0 +1,70 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { validateJobRequest, validateRelativePath } from "../src/validation.mjs";
+import { RUNTIMES, buildDockerArgs, createRuntimeCommand } from "../src/runtime-catalog.mjs";
+
+const sha = "0123456789abcdef0123456789abcdef01234567";
+
+test("accepts a valid pinned Python job and defaults network to disabled", () => {
+  const job = validateJobRequest({ repo: "owner/tool", sha, runtime: "python", entrypoint: "src/main.py" });
+  assert.equal(job.repo, "owner/tool");
+  assert.equal(job.allowNetwork, false);
+  assert.equal(job.timeoutSeconds, 300);
+});
+
+test("rejects a moving branch name instead of a full commit SHA", () => {
+  assert.throws(() => validateJobRequest({ repo:"owner/tool", sha:"main", runtime:"python", entrypoint:"main.py" }));
+});
+
+test("rejects path traversal, absolute paths and drive paths", () => {
+  for (const value of ["../secret.py", "src/../../secret.py", "/etc/passwd", "C:\\Windows\\evil.exe"]) {
+    assert.throws(() => validateRelativePath(value));
+  }
+});
+
+test("rejects unapproved runtime names", () => {
+  assert.throws(() => validateJobRequest({ repo:"owner/tool", sha, runtime:"docker", entrypoint:"Dockerfile" }));
+});
+
+test("requires explicit opt-in for networked execution", () => {
+  const disabled = validateJobRequest({repo:"owner/tool",sha,runtime:"python",entrypoint:"main.py"});
+  const enabled = validateJobRequest({repo:"owner/tool",sha,runtime:"python",entrypoint:"main.py",allowNetwork:true});
+  assert.equal(disabled.allowNetwork, false);
+  assert.equal(enabled.allowNetwork, true);
+});
+
+test("selects only the fixed Python image and direct argv", () => {
+  const command = createRuntimeCommand("python", "main.py", ["hello"]);
+  assert.equal(command.image, RUNTIMES.python.image);
+  assert.deepEqual(command.command, ["python", "-u", "main.py", "hello"]);
+});
+
+test("Rust requires a Cargo manifest and runs offline by default", () => {
+  assert.throws(() => createRuntimeCommand("rust", "src/main.rs", []));
+  const command = createRuntimeCommand("rust", "src/main.rs", [], ["Cargo.toml"]);
+  assert.deepEqual(command.command, ["cargo", "run", "--offline", "--"]);
+});
+
+test("Docker invocation is hardened and has no host socket or writable source mount", () => {
+  const args = buildDockerArgs({
+    containerName:"ghu-test", image:RUNTIMES.python.image,
+    sourceDirectory:"/tmp/ghu-source", command:["python","-u","main.py"]
+  });
+  assert.ok(args.includes("none"));
+  assert.ok(args.includes("--read-only"));
+  assert.ok(args.includes("--cap-drop=ALL"));
+  assert.ok(args.includes("--security-opt=no-new-privileges:true"));
+  assert.ok(args.some((arg) => arg.includes("target=/workspace,readonly")));
+  assert.ok(!args.some((arg) => arg.includes("/var/run/docker.sock")));
+});
+
+test("rejects unapproved images and dangerous resource values", () => {
+  assert.throws(() => buildDockerArgs({
+    containerName:"ghu-test", image:"alpine:latest",
+    sourceDirectory:"/tmp/ghu-source", command:["sh"]
+  }));
+  assert.throws(() => buildDockerArgs({
+    containerName:"ghu-test", image:RUNTIMES.python.image,
+    sourceDirectory:"/tmp/ghu-source", command:["python"], memoryMiB:65536
+  }));
+});

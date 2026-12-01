@@ -1,0 +1,147 @@
+export const RUNTIMES = Object.freeze({
+  python: {
+    label: "Python",
+    image: "python:3.12-slim",
+    command(entrypoint, args) { return ["python", "-u", entrypoint, ...args]; }
+  },
+  node: {
+    label: "Node.js",
+    image: "node:22-bookworm-slim",
+    command(entrypoint, args) { return ["node", entrypoint, ...args]; }
+  },
+  java: {
+    label: "Java",
+    image: "eclipse-temurin:21-jdk",
+    command(entrypoint, args) {
+      return entrypoint.toLowerCase().endsWith(".jar")
+        ? ["java", "-jar", entrypoint, ...args]
+        : ["java", entrypoint, ...args];
+    }
+  },
+  go: {
+    label: "Go",
+    image: "golang:1.24-bookworm",
+    command(entrypoint, args) { return ["go", "run", entrypoint, ...args]; }
+  },
+  rust: {
+    label: "Rust / Cargo",
+    image: "rust:1.86-slim",
+    command(_entrypoint, args) { return ["cargo", "run", "--offline", "--", ...args]; },
+    requiresManifest: "Cargo.toml"
+  },
+  php: {
+    label: "PHP",
+    image: "php:8.4-cli",
+    command(entrypoint, args) { return ["php", entrypoint, ...args]; }
+  },
+  ruby: {
+    label: "Ruby",
+    image: "ruby:3.4-slim",
+    command(entrypoint, args) { return ["ruby", entrypoint, ...args]; }
+  },
+  perl: {
+    label: "Perl",
+    image: "perl:5.40-slim",
+    command(entrypoint, args) { return ["perl", entrypoint, ...args]; }
+  },
+  lua: {
+    label: "Lua",
+    image: "lua:5.4",
+    command(entrypoint, args) { return ["lua", entrypoint, ...args]; }
+  },
+  shell: {
+    label: "Shell / Bash",
+    image: "bash:5.2",
+    command(entrypoint, args) { return ["bash", "--noprofile", "--norc", entrypoint, ...args]; }
+  },
+  cpp: {
+    label: "C / C++",
+    image: "gcc:14-bookworm",
+    command(entrypoint, args) {
+      if (args.length > 0) throw new Error("La compilación C/C++ inicial no acepta argumentos de programa todavía.");
+      return ["bash", "-lc", 'g++ "$1" -o /tmp/ghu-program && exec /tmp/ghu-program', "ghu", entrypoint];
+    }
+  }
+});
+
+const EXTENSIONS = Object.freeze({
+  python: [".py"],
+  node: [".js", ".mjs", ".cjs"],
+  java: [".java", ".jar"],
+  go: [".go"],
+  rust: [".rs"],
+  php: [".php"],
+  ruby: [".rb"],
+  perl: [".pl"],
+  lua: [".lua"],
+  shell: [".sh", ".bash"],
+  cpp: [".c", ".cc", ".cpp", ".cxx"]
+});
+
+export function createRuntimeCommand(runtimeName, entrypoint, args, manifestNames = []) {
+  const runtime = RUNTIMES[runtimeName];
+  if (!runtime) throw new Error("Runtime not supported: " + runtimeName);
+  const lowerEntry = entrypoint.toLowerCase();
+  if (!EXTENSIONS[runtimeName].some((extension) => lowerEntry.endsWith(extension))) {
+    throw new Error("Entrypoint extension is incompatible with " + runtimeName);
+  }
+  if (runtime.requiresManifest && !manifestNames.includes(runtime.requiresManifest)) {
+    throw new Error(runtimeName + " execution requires " + runtime.requiresManifest);
+  }
+  return { image: runtime.image, command: runtime.command(entrypoint, args) };
+}
+
+export function buildDockerArgs({
+  containerName,
+  image,
+  sourceDirectory,
+  command,
+  memoryMiB = 1024,
+  cpus = 1,
+  allowNetwork = false
+}) {
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/.test(containerName)) {
+    throw new Error("Invalid container name");
+  }
+  if (!Object.values(RUNTIMES).some((runtime) => runtime.image === image)) {
+    throw new Error("Container image is not on the approved runtime list");
+  }
+  if (!Array.isArray(command) || command.length === 0 ||
+      command.some((part) => typeof part !== "string" || part.length > 4096 || part.includes("\0"))) {
+    throw new Error("Invalid container command");
+  }
+  if (!Number.isInteger(memoryMiB) || memoryMiB < 128 || memoryMiB > 4096) {
+    throw new Error("memoryMiB must be between 128 and 4096");
+  }
+  if (typeof cpus !== "number" || !Number.isFinite(cpus) || cpus < 0.25 || cpus > 4) {
+    throw new Error("cpus must be between 0.25 and 4");
+  }
+  if (typeof sourceDirectory !== "string" || sourceDirectory.length === 0) {
+    throw new Error("Missing source directory");
+  }
+
+  return [
+    "run", "--rm", "--init", "--name", containerName,
+    "--network", allowNetwork ? "bridge" : "none",
+    "--read-only",
+    "--cap-drop=ALL",
+    "--security-opt=no-new-privileges:true",
+    "--pids-limit=128",
+    "--memory=" + memoryMiB + "m",
+    "--cpus=" + String(cpus),
+    "--ulimit=nofile=1024:1024",
+    "--tmpfs", "/tmp:rw,nosuid,nodev,size=128m",
+    "--mount", "type=bind,source=" + sourceDirectory + ",target=/workspace,readonly",
+    "--workdir=/workspace",
+    "--user=65534:65534",
+    "--env=HOME=/tmp",
+    "--env=TMPDIR=/tmp",
+    "--env=PYTHONDONTWRITEBYTECODE=1",
+    "--env=PYTHONUNBUFFERED=1",
+    "--env=GOCACHE=/tmp/go-cache",
+    "--env=GOPATH=/tmp/go",
+    "--env=CARGO_HOME=/tmp/cargo",
+    image,
+    ...command
+  ];
+}
