@@ -1,0 +1,50 @@
+package com.githubuniversal.app.compatibility
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ToolCompatibilityClassifierTest {
+    @Test fun detectsWindowsExecutableAsDesktopOnly() {
+        val result = ToolCompatibilityClassifier.assess(ToolEvidence(paths=setOf("release/tool.exe")))
+        assertEquals(ExecutionRoute.DESKTOP_ONLY, result.route)
+        assertTrue(Blocker.WINDOWS_BINARY in result.blockers)
+    }
+
+    @Test fun routesPythonToAndroidWhenRuntimeExists() {
+        val result = ToolCompatibilityClassifier.assess(
+            ToolEvidence(paths=setOf("main.py"), hasPythonRuntime=true)
+        )
+        assertEquals(ExecutionRoute.LOCAL_ANDROID, result.route)
+    }
+
+    @Test fun doesNotClaimPythonWorksWithoutRuntime() {
+        val result = ToolCompatibilityClassifier.assess(ToolEvidence(paths=setOf("main.py")))
+        assertEquals(ExecutionRoute.MANUAL_REVIEW, result.route)
+        assertTrue(result.reasons.any { it.contains("motor") })
+    }
+
+    @Test fun recommendsRemoteForCudaWhenRemoteExists() {
+        val result = ToolCompatibilityClassifier.assess(
+            ToolEvidence(paths=setOf("train.py"), readme="Requires CUDA and NVIDIA GPU",
+                hasPythonRuntime=true, hasRemoteBackend=true)
+        )
+        assertEquals(ExecutionRoute.REMOTE_COMPUTE, result.route)
+        assertTrue(Blocker.CUDA_OR_NVIDIA_GPU in result.blockers)
+    }
+
+    @Test fun flagsDockerAsNotNativeAndroidExecution() {
+        val result = ToolCompatibilityClassifier.assess(
+            ToolEvidence(paths=setOf("Dockerfile", "docker-compose.yml"), hasLinuxUserland=true)
+        )
+        assertTrue(Blocker.DOCKER_DAEMON in result.blockers)
+        assertEquals(ExecutionRoute.DESKTOP_ONLY, result.route)
+    }
+
+    @Test fun flagsMacAndLinuxPackages() {
+        val mac = ToolCompatibilityClassifier.assess(ToolEvidence(paths=setOf("installer.dmg")))
+        val linux = ToolCompatibilityClassifier.assess(ToolEvidence(paths=setOf("package.AppImage")))
+        assertTrue(Blocker.MACOS_BINARY in mac.blockers)
+        assertTrue(Blocker.LINUX_DESKTOP_BINARY in linux.blockers)
+    }
+}
