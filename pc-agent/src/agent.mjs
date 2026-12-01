@@ -9,12 +9,19 @@ import { fileURLToPath } from "node:url";
 
 import { validateJobRequest } from "./validation.mjs";
 import { RUNTIMES, createRuntimeCommand, buildDockerArgs } from "./runtime-catalog.mjs";
+import {
+  collectChangedArtifacts,
+  hashSourceTree,
+  resolveArtifactFile
+} from "./artifacts.mjs";
 
 const VERSION = "0.1.0";
 const HOST = process.env.GHU_AGENT_HOST || "0.0.0.0";
 const PORT = Number(process.env.GHU_AGENT_PORT || 47831);
 const HOME_DIR = process.env.GHU_AGENT_HOME || path.join(os.homedir(), ".github-universal-agent");
 const JOB_ROOT = path.join(HOME_DIR, "jobs");
+const ARTIFACT_ROOT = path.join(JOB_ROOT, "artifacts");
+const ARTIFACT_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_BODY_BYTES = 32 * 1024;
 const MAX_LOG_CHARS = 256 * 1024;
 const MAX_QUEUE = 3;
@@ -22,6 +29,61 @@ const MAX_QUEUE = 3;
 function ensurePrivateDirectory(directory) {
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   try { fs.chmodSync(directory, 0o700); } catch {}
+}
+
+function makeSourceReadable(directory) {
+  const entries = fs.readdirSync(directory, { withFileTypes: true });
+  for (const entry of entries) {
+    const fullPath = path.join(directory, entry.name);
+    let stat;
+    try { stat = fs.lstatSync(fullPath); } catch { continue; }
+    if (stat.isSymbolicLink()) continue;
+    if (stat.isDirectory()) {
+      fs.chmodSync(fullPath, 0o755);
+      makeSourceReadable(fullPath);
+    } else if (stat.isFile()) {
+      const executable = (stat.mode & 0o111) !== 0;
+      fs.chmodSync(fullPath, executable ? 0o755 : 0o644);
+    }
+  }
+  try { fs.chmodSync(directory, 0o755); } catch {}
+}
+
+function cleanupStaleArtifacts() {
+  ensurePrivateDirectory(ARTIFACT_ROOT);
+  const now = Date.now();
+  for (const name of fs.readdirSync(ARTIFACT_ROOT)) {
+    const target = path.join(ARTIFACT_ROOT, name);
+    try {
+      const stat = fs.lstatSync(target);
+      if (!stat.isDirectory() || stat.isSymbolicLink()) continue;
+      if (now - stat.mtimeMs > ARTIFACT_TTL_MS) {
+        fs.rmSync(target, { recursive: true, force: true });
+      }
+    } catch {}
+  }
+}
+
+function scheduleArtifactCleanup(directory) {
+  const timer = setTimeout(() => {
+    try { fs.rmSync(directory, { recursive: true, force: true }); } catch {}
+  }, ARTIFACT_TTL_MS);
+  timer.unref?.();
+}
+
+function sendArtifact(response, resolved) {
+  const filename = path.basename(resolved.artifact.path).replace(/["\\\r\n]/g, "_");
+  response.writeHead(200, {
+    "content-type": "application/octet-stream",
+    "content-length": resolved.artifact.size,
+    "content-disposition": 'attachment; filename="' + filename + '"',
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "x-artifact-sha256": resolved.artifact.sha256
+  });
+  const stream = fs.createReadStream(resolved.path);
+  stream.on("error", () => response.destroy());
+  stream.pipe(response);
 }
 
 function runSync(command, args, options = {}) {
@@ -174,7 +236,9 @@ function publicJob(job) {
     allowNetwork: job.request.allowNetwork,
     stdout: job.stdout,
     stderr: job.stderr,
-    error: job.error || null
+    error: job.error || null,
+    artifacts: job.artifacts || [],
+    artifactsTruncated: Boolean(job.artifactsTruncated)
   };
 }
 
@@ -257,11 +321,17 @@ class JobManager {
     const workDirectory = fs.mkdtempSync(path.join(JOB_ROOT, "job-"));
     const sourceDirectory = path.join(workDirectory, "source");
     const emptyTemplate = path.join(workDirectory, "empty-git-template");
+    const outputDirectory = path.join(ARTIFACT_ROOT, job.id);
     fs.mkdirSync(sourceDirectory, { recursive: true, mode: 0o700 });
     fs.mkdirSync(emptyTemplate, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(outputDirectory, { recursive: true, mode: 0o700 });
+    try { fs.chmodSync(outputDirectory, 0o777); } catch {}
     const env = requestEnvironment(workDirectory);
     const hookConfig = ["-c", "core.hooksPath=" + emptyTemplate];
     job.workDirectory = workDirectory;
+    job.outputDirectory = outputDirectory;
+    job.artifacts = [];
+    job.artifactsTruncated = false;
     job.status = "preparing";
 
     try {
@@ -290,6 +360,12 @@ class JobManager {
       if (resolved !== request.sha) throw new Error("Fetched source did not resolve to the requested commit SHA.");
       if (job.cancelled) return;
 
+      // Keep the repository snapshot immutable in the container and readable by its unprivileged UID.
+      fs.rmSync(path.join(sourceDirectory, ".git"), { recursive: true, force: true });
+      makeSourceReadable(sourceDirectory);
+      const baseline = hashSourceTree(sourceDirectory);
+      job.sourceBytes = baseline.totalBytes;
+
       const manifestNames = fs.existsSync(path.join(sourceDirectory, "Cargo.toml"))
         ? ["Cargo.toml"] : [];
       const runtime = createRuntimeCommand(request.runtime, request.entrypoint, request.args, manifestNames);
@@ -302,6 +378,7 @@ class JobManager {
         containerName,
         image: runtime.image,
         sourceDirectory,
+        outputDirectory,
         command: runtime.command,
         memoryMiB: request.memoryMiB,
         cpus: request.cpus,
@@ -364,6 +441,16 @@ class JobManager {
             job.status = "failed";
             job.error = "Container exited with code " + String(code) +
               (signal ? " (" + signal + ")" : "");
+          }
+          try {
+            const result = collectChangedArtifacts(sourceDirectory, outputDirectory, baseline.hashes);
+            job.artifacts = result.artifacts;
+            job.artifactsTruncated = result.truncated;
+            job.artifactsBytes = result.totalBytes;
+            if (result.artifacts.length > 0) scheduleArtifactCleanup(outputDirectory);
+            else fs.rmSync(outputDirectory, { recursive: true, force: true });
+          } catch (artifactError) {
+            job.artifactError = String(artifactError?.message || artifactError).slice(0, 1000);
           }
           resolve();
         });
@@ -466,6 +553,32 @@ async function handleRequest(request, response, manager, token) {
     }
   }
 
+  const artifactListMatch = url.pathname.match(/^\/v1\/jobs\/([a-f0-9-]{36})\/files$/);
+  if (artifactListMatch && request.method === "GET") {
+    const job = manager.jobs.get(artifactListMatch[1]);
+    if (!job) return sendJson(response, 404, { error: "Job not found" });
+    return sendJson(response, 200, {
+      jobId: job.id,
+      artifacts: job.artifacts || [],
+      truncated: Boolean(job.artifactsTruncated),
+      totalBytes: job.artifactsBytes || 0,
+      error: job.artifactError || null
+    });
+  }
+
+  const artifactDownloadMatch = url.pathname.match(/^\/v1\/jobs\/([a-f0-9-]{36})\/file$/);
+  if (artifactDownloadMatch && request.method === "GET") {
+    const job = manager.jobs.get(artifactDownloadMatch[1]);
+    if (!job || !job.outputDirectory) return sendJson(response, 404, { error: "Job output not found" });
+    const relativePath = url.searchParams.get("path") || "";
+    try {
+      const resolved = resolveArtifactFile(job.outputDirectory, relativePath, job.artifacts || []);
+      return sendArtifact(response, resolved);
+    } catch (error) {
+      return sendJson(response, 404, { error: String(error?.message || error) });
+    }
+  }
+
   const match = url.pathname.match(/^\/v1\/jobs\/([a-f0-9-]{36})$/);
   if (match && request.method === "GET") {
     const job = manager.get(match[1]);
@@ -480,6 +593,7 @@ async function handleRequest(request, response, manager, token) {
 
 async function main() {
   ensurePrivateDirectory(JOB_ROOT);
+  cleanupStaleArtifacts();
   const pairing = ensureTlsAndToken();
   const manager = new JobManager();
   const server = https.createServer({ key: pairing.key, cert: pairing.cert }, (request, response) => {
