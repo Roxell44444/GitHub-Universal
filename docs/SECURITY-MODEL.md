@@ -1,37 +1,39 @@
-# Modelo de seguridad para GitHub Universal
+# Modelo de seguridad — GitHub Universal
 
 ## Principio básico
 
-Un repositorio público no es código confiable. Que un proyecto sea popular, tenga estrellas o compile correctamente no demuestra que sea seguro. La aplicación debe analizar primero, explicar los riesgos y solicitar consentimiento explícito antes de cualquier ejecución.
+Un repositorio de GitHub es código de terceros y debe tratarse como no confiable. Popularidad, estrellas, licencia o una inspección estática no prueban que sea seguro.
 
 ## Fases obligatorias
 
-1. **Inspección sin ejecución**: leer README, árbol, manifiestos y metadatos. No ejecutar scripts de instalación.
-2. **Resolución de versión**: registrar el commit SHA exacto analizado. Evitar descargar una rama mutable y ejecutar un contenido distinto al inspeccionado.
-3. **Plan de preparación**: enumerar runtimes, dependencias, permisos, almacenamiento, red y ruta de ejecución.
-4. **Revisión de riesgos**: señalar scripts preinstall/postinstall, descargas canalizadas a shell, privilegios, binarios nativos y posibles secretos.
-5. **Consentimiento**: mostrar al usuario qué se va a ejecutar, dónde y con qué permisos. El consentimiento debe ser específico para ese plan.
-6. **Ejecución limitada**: aplicar timeout, límite de salida, espacio de trabajo aislado cuando esté disponible y botón de cancelación.
-7. **Limpieza**: permitir eliminar archivos temporales y entornos creados por la aplicación.
+1. Inspección sin ejecución: leer README, árbol y manifiestos. No ejecutar scripts.
+2. Fijar la versión: registrar un commit SHA completo; no descargar una rama mutable para ejecutar contenido que no coincide con el análisis.
+3. Plan de ejecución: informar qué runtime se usará, dónde se ejecutará, qué datos se enviarán, límites y necesidades de red.
+4. Revisión de riesgos: avisar sobre hooks, descargas canalizadas a shell, privilegios, binarios nativos y secretos.
+5. Consentimiento explícito: confirmar la operación concreta. La opción de red remota empieza desactivada.
+6. Ejecución limitada: timeout, CPU, RAM, procesos, salida, almacenamiento, cancelación y contenedor separado.
+7. Resultados: publicar únicamente archivos nuevos/modificados con ruta relativa permitida, tamaño máximo y SHA-256 comprobado; retención de 24 horas.
+8. Limpieza: borrar el contenedor y espacio temporal, y eliminar automáticamente los artefactos vencidos.
 
 ## Reglas no negociables
 
-- Nunca ejecutar automáticamente scripts install.sh, setup.py, hooks de npm, Makefiles ni comandos encontrados en README.
-- Nunca solicitar ni almacenar tokens dentro del repositorio descargado.
-- No ejecutar como root ni pedir privilegios elevados por defecto.
-- No presentar el análisis heurístico como antivirus, auditoría o garantía de seguridad.
-- No ocultar al usuario el destino de ejecución: teléfono, PC vinculado o servicio remoto.
-- No enviar archivos privados a un backend remoto sin consentimiento separado.
-- No ejecutar binarios nativos desconocidos en el proceso principal de la aplicación.
-- No interpretar la presencia de Dockerfile como disponibilidad de Docker en Android.
-- En remoto, usar credenciales de vida corta, cuotas y eliminación del entorno al terminar.
+- No autoejecutar install.sh, setup.py, hooks npm, Makefiles, workflows ni comandos de README.
+- No ejecutar Dockerfile ni Compose aportados por el repositorio.
+- No montar el socket Docker, carpetas personales, dispositivos ni credenciales del host dentro del contenedor.
+- No ejecutar código como root ni solicitar privilegios elevados por defecto.
+- No interpretar el análisis heurístico como antivirus o garantía de compatibilidad.
+- Termux no es un sandbox: el proceso comparte los permisos disponibles para Termux.
+- El agente PC CLI no es un entorno de escritorio, GPU ni Windows/macOS; no atribuirle esas capacidades.
+- No exponer el puerto del agente a internet público. Utilizar LAN de confianza o VPN privada.
+- TLS de emparejamiento fijado por huella; token aleatorio guardado en Android Keystore cifrado.
+- No incluir tokens en URLs, repositorios, informes ni logs.
 
-## Tratamiento de secretos
+## Aislamiento del PC
 
-El analizador puede detectar patrones que parecen claves o claves privadas. Debe mostrar únicamente el tipo de hallazgo y el archivo afectado, nunca copiar el valor detectado a logs, informes, telemetría o mensajes de error.
+Los contenedores del agente usan una imagen de runtime permitida, root filesystem de solo lectura, usuario no privilegiado, cap-drop=ALL, no-new-privileges, límites de memoria/CPU/procesos/archivos, red desactivada salvo permiso y source original de solo lectura. El código trabaja en una copia temporal y solo los resultados filtrados se exponen.
 
-Los falsos positivos y falsos negativos son inevitables. El usuario debe poder revisar el archivo localmente y decidir qué hacer.
+Esto reduce el riesgo, pero no garantiza protección absoluta frente a escapes de contenedor o vulnerabilidades del kernel/Docker. Mantener Docker actualizado y ejecutar el agente con una cuenta de usuario no privilegiada.
 
-## Límites de la primera versión
+## Secretos y datos
 
-El clasificador y el analizador actuales son una preevaluación estática. No inspeccionan todo el comportamiento del código, no resuelven dependencias de forma completa y no garantizan aislamiento. Hasta que existan sandbox y pruebas de integración, los proyectos marcados con riesgo deben permanecer en revisión manual.
+El analizador reporta el tipo y la ruta de un posible secreto, nunca su valor. La inspección no transmite archivos personales. La ejecución remota descarga código público al PC del usuario; los ficheros generados pueden guardarse en Android solo cuando el usuario selecciona el destino.

@@ -1,54 +1,69 @@
-# GitHub Universal — Android 0.6.0 (reconstrucción del proyecto)
+# GitHub Universal — Android 0.6.x
 
-Aplicación Android para descubrir proyectos públicos de GitHub, comprender sus requisitos y preparar una ruta de instalación con una interfaz sencilla.
+GitHub Universal es un centro Android para descubrir proyectos de GitHub, analizar qué necesitan, prepararlos y enviarlos al motor de ejecución apropiado. La aplicación evita pedir comandos al usuario en los flujos habituales y muestra cuándo un proyecto requiere otro sistema operativo o un PC.
 
-## Incluido en esta reconstrucción
+## Funciones actuales
 
-- Kotlin + Jetpack Compose con navegación sencilla.
-- Búsqueda en GitHub por nombre, función o tecnología mediante la API pública.
-- Favoritos guardados en el almacenamiento privado de la aplicación.
-- Lectura del árbol Git de los repositorios y de manifiestos comunes.
-- Análisis estático de tecnologías, posibles puntos de entrada y señales de riesgo.
-- Clasificador explicable para sugerir Android, remoto, escritorio o revisión manual.
-- Plan de instalación en lenguaje sencillo.
-- Diagnóstico básico del dispositivo Android.
-- Pruebas unitarias para el clasificador, analizador y planificador.
-- CI para ejecutar pruebas y generar un APK de depuración como artefacto.
+- Búsqueda de repositorios públicos GitHub, ficha básica y favoritos locales.
+- Inspección estática de README, árbol y manifiestos; se fija el análisis a un commit SHA.
+- Detección de Python, Node.js, JVM, Rust, Go, C/C++, PHP, Ruby, Perl, Lua, Shell, R, Julia, Dart, Swift, .NET, WebAssembly y Docker/OCI.
+- Diagnóstico básico del teléfono (Android, ABI, núcleos, RAM y almacenamiento).
+- Clasificación explicable entre Android/Termux, PC remoto, solo escritorio y revisión manual.
+- Preparación de proyectos en Termux y lanzadores para entradas conocidas.
+- Agente PC autoalojado, opcional, que usa Docker para ejecutar CLI en contenedores con límites de recursos.
+- Consulta y descarga de archivos generados, con validación de rutas, tamaño y SHA-256.
+- Pruebas Kotlin/Node y compilación de APK mediante GitHub Actions.
 
-## Abrir y compilar
+## Motores y alcance real
 
-Requisitos:
-- JDK 17.
-- Android SDK Platform 37 y Build Tools 37.0.0.
-- Gradle 9.8.2 / AGP 9.5.0.
-- Android Studio reciente compatible con AGP 9.5.0.
+### En el teléfono Android
+Termux es opcional y debe instalarse por separado. Su puente puede instalar runtimes de su catálogo y ejecutar entradas reconocidas de Python, Node.js, Go, PHP, Ruby, Perl, Lua, Shell, Rust/Cargo, Java de fuente única y C/C++ sencillos. La compatibilidad real depende de Android, arquitectura, paquetes y bibliotecas nativas.
 
-Comandos desde la raíz:
+Termux no es un sandbox: el código que se ejecute hereda el acceso a los archivos y permisos disponibles para Termux. Por eso el usuario debe confirmar cada operación y no ejecutar repositorios no confiables en este motor.
 
-```bash
-./gradlew :app:testDebugUnitTest
-./gradlew :app:assembleDebug
-```
+### En un PC propio
+La carpeta pc-agent/ contiene un agente autoalojado para Windows/macOS/Linux con Node.js, Git, OpenSSL y Docker. No necesita contratar un servidor. El motor remoto incluye runtimes predefinidos para Python, Node.js, Java, Go, Rust/Cargo, C/C++, PHP, Ruby, Perl, Lua, Shell, R, Julia, Dart, Swift y .NET.
 
-El APK se genera en `app/build/outputs/apk/debug/app-debug.apk`.
+Los trabajos se fijan a un commit SHA, se ejecutan sin red por defecto, dentro de una imagen permitida, con el código fuente en solo lectura y copia temporal escribible, límites de CPU/memoria/procesos/tiempo y directorio de salida separado. La red se permite únicamente con consentimiento explícito. Se recuperan hasta 250 archivos y 100 MiB de artefactos, retenidos hasta 24 horas en el PC.
 
-GitHub Actions ejecuta las pruebas y compila el APK en cada push a `main`. El artefacto queda disponible durante 14 días cuando el workflow finaliza correctamente.
+El agente PC es CLI, no una máquina virtual de escritorio: no ejecuta aplicaciones GUI Windows/macOS, no proporciona GPU CUDA por defecto, ni hace pasar un contenedor Linux por Windows o macOS. Los proyectos pueden necesitar dependencias que todavía no estén en la imagen; la instalación automática de paquetes del repositorio no se ejecuta silenciosamente.
 
-## Estado funcional y límites
+### Todavía no integrado como motor completo
+- Runtime WebAssembly/WASI.
+- PC agent con GUI/streaming de escritorio.
+- Adaptador GPU/CUDA y dispositivos físicos.
+- Ejecución de Dockerfiles/Compose definidos por terceros.
+- Aislamiento fuerte dentro del propio Android.
+- Instalación automática universal de dependencias y servicios auxiliares.
 
-La búsqueda, favoritos, inspección estática y generación de planes están conectados. Esta versión todavía no instala ni ejecuta código arbitrario de repositorios. Los motores Python/Node/JVM, Linux userland y la conexión remota deben integrarse y probarse por separado antes de habilitar ejecución.
+El analizador es heurístico: no es antivirus, auditoría de seguridad ni garantía de compatibilidad.
 
-El análisis es heurístico. No es antivirus, auditoría de seguridad ni garantía de compatibilidad. Los scripts de instalación y hooks de dependencias nunca se ejecutan durante el análisis.
+## Compilar Android
+
+Requisitos: JDK 17, Android SDK Platform 37.2, Build Tools 36.0.0 y Android Studio compatible con AGP 9.5.0.
+
+Comandos:
+- ./gradlew :app:testDebugUnitTest
+- ./gradlew :app:assembleDebug
+
+El APK de depuración aparece en app/build/outputs/apk/debug/app-debug.apk.
+
+## Ejecutar las pruebas del agente PC
+
+Requiere Node.js 20 o posterior:
+- cd pc-agent
+- npm test
+- node --check src/agent.mjs
+
+Consulta pc-agent/README.md para instalar y emparejar el agente con el teléfono.
 
 ## Seguridad y privacidad
 
 - Solo se consultan repositorios públicos sin token personal.
-- Los favoritos se guardan localmente.
-- No se descargan ni ejecutan binarios ni scripts para realizar el análisis.
-- La red se usa para consultar GitHub; no se envían archivos locales del usuario.
-- La ejecución de terceros seguirá deshabilitada hasta disponer de aislamiento, límites y consentimiento específico.
+- No se ejecutan hooks ni scripts durante la inspección o descarga.
+- Los trabajos remotos requieren emparejamiento TLS/token y confirmación por trabajo.
+- Los tokens del agente se guardan cifrados con Android Keystore.
+- El agente PC debe permanecer en una LAN o VPN de confianza; no abras su puerto al internet público.
+- Ningún contenedor ofrece aislamiento absoluto frente a fallos del kernel o Docker.
 
-Consulta:
-- [Arquitectura 0.6](docs/ARCHITECTURE-0.6.md)
-- [Matriz de compatibilidad](docs/COMPATIBILITY-MATRIX.md)
-- [Modelo de seguridad](docs/SECURITY-MODEL.md)
+Documentación: docs/ARCHITECTURE-0.6.md · docs/COMPATIBILITY-MATRIX.md · docs/SECURITY-MODEL.md.

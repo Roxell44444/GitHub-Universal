@@ -1,83 +1,63 @@
 # GitHub Universal PC Agent
 
-Agente opcional y autoalojado para ejecutar una selección de herramientas de GitHub en un PC propio con Docker. No utiliza un servidor de pago ni ejecuta el código del proyecto directamente en el sistema anfitrión.
+Agente autoalojado opcional para ejecutar CLI de proyectos GitHub en el PC propio. No utiliza un servidor de pago.
 
 ## Requisitos
 
 - Node.js 20 o posterior.
 - Git.
-- Docker Engine o Docker Desktop instalado y funcionando.
-- OpenSSL para crear el certificado HTTPS local.
-- Un PC Windows/macOS/Linux; para controlar desde el móvil, ambos equipos deben poder comunicarse por una LAN privada o VPN.
+- Docker Engine o Docker Desktop en ejecución.
+- OpenSSL.
+- PC Windows/macOS/Linux. El agente es CLI y usa Docker Linux containers; no ejecuta aplicaciones GUI ni proporciona GPU CUDA.
 
 ## Inicio
 
 Desde esta carpeta:
+- npm test
+- npm start
 
-~~~bash
-npm start
-~~~
+La primera ejecución crea una carpeta privada en el perfil del usuario, certificado TLS autofirmado y token aleatorio. Conserva el token y la huella SHA-256 que aparecen en pantalla e introdúcelos en GitHub Universal para emparejar el PC. El token se guarda con permisos restrictivos.
 
-La primera ejecución crea el directorio privado de configuración del agente en el perfil del usuario, un certificado TLS autofirmado y un token aleatorio de emparejamiento. Guarda el token y la huella SHA-256 del certificado que aparecen en pantalla; introdúcelos en la app Android. El token queda guardado en el PC con permisos restrictivos.
+Puerto predeterminado: 47831. Puedes ajustar GHU_AGENT_PORT y GHU_AGENT_HOST.
 
-El agente escucha en el puerto 47831. Puedes cambiarlo con las variables GHU_AGENT_PORT y GHU_AGENT_HOST.
+No reenvíes este puerto a internet. Usa únicamente una LAN de confianza o una VPN privada. Cada petición privada requiere Bearer token y el cliente Android comprueba la huella del certificado TLS.
 
-**No expongas este puerto a internet ni lo reenvíes en el router.** Utiliza solo una LAN de confianza o una VPN privada. Android valida el certificado mediante su huella, y cada petición privada requiere el token.
+## Runtimes CLI predefinidos
 
-## Qué puede ejecutar
+Python, Node.js, Java, Go, Rust/Cargo, C/C++, PHP, Ruby, Perl, Lua, Bash, R, Julia, Dart, Swift y .NET.
 
-Se admiten runtimes predefinidos: Python, Node.js, Java de fuente única/JAR, Go, Rust/Cargo, PHP, Ruby, Perl, Lua, Bash y C/C++ sencillo. Se usan imágenes de runtime oficiales fijadas a etiquetas de versión; Docker puede actualizar la imagen cuando se descargue por primera vez. Para auditoría, la siguiente iteración debe registrar también el digest efectivo de cada imagen.
+Se usan imágenes predefinidas, no imágenes Docker elegidas por el repositorio. No se construyen Dockerfiles del proyecto ni se ejecutan hooks. La instalación de dependencias no es automática: proyectos que necesiten NuGet, pub, paquetes Julia/R, SwiftPM, gems, CPAN, Composer, pip o npm pueden fallar sin red o si los paquetes no están disponibles en la imagen. El usuario puede permitir red explícitamente por tarea; el valor por defecto es sin red.
 
-No se construyen ni ejecutan Dockerfiles del repositorio. La instalación de dependencias del proyecto no se hace automáticamente. Los paquetes ausentes o que requieran red necesitan una fase de preparación separada y consentimiento explícito.
+Apps WPF/WinForms, GUI Windows/macOS, Xcode/iOS, CUDA/GPU, módulos de kernel y servicios que requieren un host dedicado no están cubiertos por este runner CLI.
 
-## Aislamiento
+## Aislamiento y salida
 
-Cada trabajo:
-- Descarga un commit SHA completo, no una rama móvil.
-- No inicializa submódulos ni ejecuta hooks Git.
-- Monta el commit original en solo lectura y copia el código a un espacio temporal escribible dentro del contenedor.
-- Publica una carpeta de salida exclusiva del trabajo; solo se conservan los archivos nuevos o modificados, tras validación de rutas, enlaces y SHA-256.
-- Limita la salida a 250 archivos y 100 MiB. Los archivos se pueden consultar y descargar durante 24 horas.
-- Ejecuta una imagen de runtime permitida, no una imagen elegida por el repositorio.
-- Desactiva la red por defecto.
-- Activa un filesystem raíz de solo lectura, elimina capacidades Linux, establece no-new-privileges, limita procesos, memoria, CPU, archivos abiertos y tiempo.
-- No monta el socket Docker, directorios personales, dispositivos ni credenciales del host.
-- Limita la salida de consola; expone como resultados solo archivos nuevos o modificados, limitados a 250 archivos y 100 MiB, verificados por SHA-256.
-- Los artefactos se conservan hasta 24 horas y se eliminan automáticamente; no se descarga el repositorio original completo como si fuera un resultado.
-- Elimina el contenedor, el espacio de trabajo temporal y los archivos no publicados al terminar.
+- Cada job descarga un commit SHA completo. No se clonan submódulos ni se ejecutan hooks Git.
+- Usa una imagen de runtime aprobada y un contenedor no privilegiado.
+- Root filesystem read-only, capacidades descartadas, no-new-privileges, límite de procesos, CPU, RAM y timeout.
+- Fuente original montada read-only; el contenedor trabaja sobre una copia temporal.
+- Red none por defecto. allowNetwork=true solo mediante consentimiento explícito.
+- No monta el socket Docker, dispositivos ni carpetas privadas del anfitrión.
+- El agente recoge hasta 250 archivos nuevos/modificados y 100 MiB, sin seguir symlinks; entrega manifiesto con SHA-256 y permite descarga por archivo.
+- Los artefactos se conservan hasta 24 horas y se eliminan automáticamente.
 
-La opción allowNetwork=true cambia el contenedor a una red bridge y debe reservarse para un trabajo que realmente necesite conectividad y haya sido aprobado desde la app. La ejecución sigue dependiendo de la seguridad del kernel y de Docker; no es una garantía contra todos los escapes de contenedor. No uses el agente como root y mantén Docker actualizado.
+Docker/container limita la exposición, pero no es aislamiento absoluto frente a vulnerabilidades del kernel/daemon. Mantén Docker actualizado y ejecuta el agente sin privilegios de administrador/root.
 
 ## API
 
-- GET /v1/health: estado básico sin autenticación.
-- GET /v1/engines: runtimes (Bearer token).
-- POST /v1/jobs: crear trabajo (Bearer token).
+- GET /v1/health: estado básico.
+- GET /v1/engines: runtimes disponibles (Bearer token).
+- POST /v1/jobs: enviar tarea.
 - GET /v1/jobs/{id}: estado y salida limitada.
-- DELETE /v1/jobs/{id}: cancelar el trabajo.
+- DELETE /v1/jobs/{id}: cancelar.
+- GET /v1/jobs/{id}/files: manifiesto de archivos generados.
+- GET /v1/jobs/{id}/file?path=...: descargar archivo verificado.
 
-Ejemplo de cuerpo de trabajo:
-
-~~~json
-{
-  "repo": "owner/repository",
-  "sha": "0123456789abcdef0123456789abcdef01234567",
-  "runtime": "python",
-  "entrypoint": "src/main.py",
-  "args": [],
-  "timeoutSeconds": 300,
-  "memoryMiB": 1024,
-  "cpus": 1,
-  "allowNetwork": false
-}
-~~~
-
-El token se manda en Authorization: Bearer .... La API valida campos, ruta relativa y runtime; el comando se crea mediante argumentos separados, no interpolando entrada del usuario en una shell.
+Los jobs especifican repo, commit SHA, runtime, entrypoint, args, timeout, RAM, CPU y permiso de red. El agente valida rutas y runtime antes de crear el comando.
 
 ## Pruebas
 
-~~~bash
-npm test
-~~~
+- npm test
+- node --check src/agent.mjs
 
-Estas pruebas verifican validación y construcción de políticas de contenedor. No sustituyen una auditoría de seguridad ni pruebas en un PC real con Docker.
+Las pruebas verifican el validador, comandos allowlisted, política Docker y filtrado/verificación de artefactos. No sustituyen una auditoría de seguridad ni pruebas en un PC real con Docker.
