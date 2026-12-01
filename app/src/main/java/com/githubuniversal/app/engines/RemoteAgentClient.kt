@@ -11,8 +11,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.OutputStream
 import java.net.URI
 import java.net.URL
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -49,6 +52,19 @@ data class RemoteAgentJob(
     val error: String?,
     val timedOut: Boolean,
     val allowNetwork: Boolean
+)
+
+data class RemoteAgentArtifact(
+    val path: String,
+    val size: Long,
+    val sha256: String
+)
+
+data class RemoteAgentArtifactList(
+    val artifacts: List<RemoteAgentArtifact>,
+    val truncated: Boolean,
+    val totalBytes: Long,
+    val error: String?
 )
 
 object RemoteAgentConfigValidator {
@@ -232,6 +248,116 @@ object RemoteAgentClient {
             parseJob(request(config, "DELETE", "/v1/jobs/" + jobId, authenticated = true))
         }
 
+    suspend fun listArtifacts(config: RemoteAgentConfig, jobId: String): RemoteAgentArtifactList =
+        withContext(Dispatchers.IO) {
+            require(jobId.matches(Regex("^[a-f0-9-]{36}$"))) { "Identificador del trabajo no válido." }
+            val json = request(config, "GET", "/v1/jobs/" + jobId + "/files", authenticated = true)
+            val array = json.optJSONArray("artifacts") ?: JSONArray()
+            val artifacts = buildList {
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val relative = validateArtifactPath(item.optString("path"))
+                    val size = item.optLong("size", -1L)
+                    val sha = item.optString("sha256").lowercase()
+                    if (size < 0L || !sha.matches(Regex("^[a-f0-9]{64}$"))) continue
+                    add(RemoteAgentArtifact(relative, size, sha))
+                }
+            }
+            RemoteAgentArtifactList(
+                artifacts = artifacts,
+                truncated = json.optBoolean("truncated"),
+                totalBytes = json.optLong("totalBytes"),
+                error = json.optString("error").takeUnless { it == "null" || it.isBlank() }
+            )
+        }
+
+    suspend fun downloadArtifact(
+        config: RemoteAgentConfig,
+        jobId: String,
+        artifact: RemoteAgentArtifact,
+        destination: OutputStream
+    ): Long = withContext(Dispatchers.IO) {
+        require(jobId.matches(Regex("^[a-f0-9-]{36}$"))) { "Identificador del trabajo no válido." }
+        val safePath = validateArtifactPath(artifact.path)
+        require(artifact.size in 0..(100L * 1024L * 1024L)) { "El archivo supera el límite de 100 MiB." }
+        require(artifact.sha256.matches(Regex("^[a-fA-F0-9]{64}$"))) { "La huella del archivo no es válida." }
+
+        val query = URLEncoder.encode(safePath, StandardCharsets.UTF_8.name()).replace("+", "%20")
+        val safe = RemoteAgentConfigValidator.create(
+            config.endpoint, config.certificateFingerprint, config.token
+        )
+        val connection = (URL(
+            safe.endpoint.trimEnd('/') + "/v1/jobs/" + jobId + "/file?path=" + query
+        ).openConnection() as HttpsURLConnection)
+        val pinned = createPinnedTls(safe.certificateFingerprint)
+        connection.sslSocketFactory = pinned.first
+        connection.hostnameVerifier = pinned.second
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 12_000
+        connection.readTimeout = 60_000
+        connection.instanceFollowRedirects = false
+        connection.setRequestProperty("Authorization", "Bearer " + safe.token)
+        connection.setRequestProperty("Accept", "application/octet-stream")
+        connection.setRequestProperty("Cache-Control", "no-store")
+
+        try {
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                val raw = connection.errorStream?.bufferedReader()?.use { it.readText().take(16_384) }.orEmpty()
+                val message = runCatching { JSONObject(raw).optString("error") }.getOrNull().orEmpty()
+                throw IOException(message.ifBlank { "El agente respondió con HTTP " + status + "." })
+            }
+
+            val declaredLength = connection.contentLengthLong
+            if (declaredLength > 100L * 1024L * 1024L || (declaredLength >= 0L && declaredLength != artifact.size)) {
+                throw IOException("El tamaño del archivo no coincide con el manifiesto.")
+            }
+            val responseHash = connection.getHeaderField("X-Artifact-Sha256")
+            if (responseHash != null && !responseHash.equals(artifact.sha256, ignoreCase = true)) {
+                throw IOException("La huella SHA-256 del servidor no coincide con el manifiesto.")
+            }
+
+            val digest = MessageDigest.getInstance("SHA-256")
+            var total = 0L
+            connection.inputStream.use { input ->
+                val buffer = ByteArray(32 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > 100L * 1024L * 1024L || total > artifact.size) {
+                        throw IOException("La descarga superó el tamaño anunciado.")
+                    }
+                    digest.update(buffer, 0, count)
+                    destination.write(buffer, 0, count)
+                }
+            }
+            destination.flush()
+            val actualHash = digest.digest().joinToString("") { byte ->
+                "%02x".format(byte.toInt() and 0xff)
+            }
+            if (total != artifact.size || !actualHash.equals(artifact.sha256, ignoreCase = true)) {
+                throw IOException("La integridad del archivo descargado no se pudo verificar.")
+            }
+            total
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun validateArtifactPath(raw: String): String {
+        val normalized = raw.replace('\\', '/')
+        require(
+            normalized.isNotBlank() &&
+                normalized.length <= 240 &&
+                !normalized.startsWith("/") &&
+                !Regex("^[a-zA-Z]:").containsMatchIn(normalized) &&
+                normalized.none { it == '\\u0000' } &&
+                normalized.split('/').none { it.isBlank() || it == "." || it == ".." }
+        ) { "La ruta del archivo generado no es válida." }
+        return normalized
+    }
+
     private fun parseJob(json: JSONObject): RemoteAgentJob = RemoteAgentJob(
         id = json.optString("id"),
         status = json.optString("status"),
@@ -338,5 +464,5 @@ object RemoteAgentClient {
     private fun fingerprint(certificate: X509Certificate): String =
         MessageDigest.getInstance("SHA-256")
             .digest(certificate.encoded)
-            .joinToString("") { byte -> "%02x".format(byte) }
+            .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
 }
