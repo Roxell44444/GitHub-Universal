@@ -18,7 +18,8 @@ object CompatibilityReportFactory {
     fun create(
         title: String,
         assessment: ToolAssessment,
-        project: ProjectAnalysis
+        project: ProjectAnalysis,
+        analysisTruncated: Boolean = false
     ): CompatibilityReport {
         val route = when (assessment.route) {
             ExecutionRoute.LOCAL_ANDROID -> "Android local"
@@ -26,10 +27,11 @@ object CompatibilityReportFactory {
             ExecutionRoute.DESKTOP_ONLY -> "Solo ordenador"
             ExecutionRoute.MANUAL_REVIEW -> "Revisión manual"
         }
-        val detected = (assessment.detectedTechnologies + assessment.blockers.map(::blockerLabel))
-            .distinct()
-            .sorted()
-        val reasons = (assessment.reasons + project.summary).distinct()
+        val detected = (assessment.detectedTechnologies + project.technologies +
+            assessment.blockers.map(::blockerLabel)).distinct().sorted()
+        val reasons = (assessment.reasons + project.summary +
+            if (analysisTruncated) listOf("GitHub indicó que el árbol del repositorio está truncado; el análisis puede estar incompleto.") else emptyList()
+        ).distinct()
         val next = when (assessment.route) {
             ExecutionRoute.LOCAL_ANDROID -> "Revisar dependencias y preparar el entorno local compatible."
             ExecutionRoute.REMOTE_COMPUTE -> "Comprobar un equipo o servicio remoto compatible antes de preparar."
@@ -42,7 +44,7 @@ object CompatibilityReportFactory {
             summary = reasons.joinToString(" ").ifBlank { "No se encontraron bloqueos conocidos en esta inspección." },
             detected = detected,
             nextStep = next,
-            confidence = if (project.needsManualReview || assessment.route == ExecutionRoute.MANUAL_REVIEW) {
+            confidence = if (analysisTruncated || project.needsManualReview || assessment.route == ExecutionRoute.MANUAL_REVIEW) {
                 "Orientativo · requiere revisión"
             } else {
                 "Orientativo · prediagnóstico"

@@ -20,6 +20,9 @@ data class ToolEvidence(
     val hasPythonRuntime: Boolean = false,
     val hasNodeRuntime: Boolean = false,
     val hasJavaRuntime: Boolean = false,
+    val hasRustRuntime: Boolean = false,
+    val hasGoRuntime: Boolean = false,
+    val hasWasmRuntime: Boolean = false,
     val hasLinuxUserland: Boolean = false,
     val hasRemoteBackend: Boolean = false
 )
@@ -40,6 +43,7 @@ object ToolCompatibilityClassifier {
     private val cuda = listOf("cuda", "nvidia", "cudnn", "pytorch cuda", "tensorflow-gpu")
     private val kernel = listOf("kernel module", " /dev/", "insmod", "modprobe", "mount namespace")
     private val docker = listOf("docker run", "docker compose", "docker-compose", "dockerfile")
+    private val nativeLibrarySuffixes = setOf(".so", ".dll", ".dylib", ".a")
 
     fun assess(evidence: ToolEvidence): ToolAssessment {
         val paths = evidence.paths.map { it.lowercase() }
@@ -48,40 +52,138 @@ object ToolCompatibilityClassifier {
         val technologies = linkedSetOf<String>()
         val reasons = mutableListOf<String>()
 
-        fun hasSuffix(suffixes: Set<String>) = paths.any { p -> suffixes.any { suffix -> p.endsWith(suffix) } }
-        if (hasSuffix(windows)) { blockers += Blocker.WINDOWS_BINARY; reasons += "Incluye ejecutables o scripts específicos de Windows." }
-        if (hasSuffix(mac)) { blockers += Blocker.MACOS_BINARY; reasons += "Incluye paquetes de macOS que Android no puede instalar." }
-        if (hasSuffix(linuxDesktop)) { blockers += Blocker.LINUX_DESKTOP_BINARY; reasons += "Incluye paquetes de escritorio Linux; no son APK ni ejecutables Android." }
-        if (docker.any(text::contains)) { blockers += Blocker.DOCKER_DAEMON; technologies += "Docker/OCI"; reasons += "Solicita Docker/Compose; Android no proporciona un daemon Docker compatible por defecto." }
-        if (kernel.any(text::contains)) { blockers += Blocker.KERNEL_PRIVILEGE; reasons += "Parece requerir acceso al kernel, montaje o privilegios que una app Android normal no tiene." }
-        if (cuda.any(text::contains)) { blockers += Blocker.CUDA_OR_NVIDIA_GPU; technologies += "CUDA"; reasons += "Solicita CUDA/NVIDIA; el hardware móvil y los controladores no equivalen a un servidor CUDA." }
-        if (desktopGui.any(text::contains)) { blockers += Blocker.DESKTOP_GUI; reasons += "Detecta dependencias de interfaz gráfica de escritorio; necesitará adaptación o ejecución remota." }
+        fun hasSuffix(suffixes: Set<String>) =
+            paths.any { path -> suffixes.any { suffix -> path.endsWith(suffix) } }
 
-        val python = evidence.declaredLanguage.equals("Python", true) || paths.any { it.endsWith(".py") }
+        if (hasSuffix(windows)) {
+            blockers += Blocker.WINDOWS_BINARY
+            reasons += "Incluye ejecutables o scripts específicos de Windows."
+        }
+        if (hasSuffix(mac)) {
+            blockers += Blocker.MACOS_BINARY
+            reasons += "Incluye paquetes de macOS que Android no puede instalar."
+        }
+        if (hasSuffix(linuxDesktop)) {
+            blockers += Blocker.LINUX_DESKTOP_BINARY
+            reasons += "Incluye paquetes de escritorio Linux; no son APK ni ejecutables Android."
+        }
+        if (docker.any(text::contains)) {
+            blockers += Blocker.DOCKER_DAEMON
+            technologies += "Docker/OCI"
+            reasons += "Solicita Docker/Compose; Android no proporciona un daemon Docker compatible por defecto."
+        }
+        if (kernel.any(text::contains)) {
+            blockers += Blocker.KERNEL_PRIVILEGE
+            reasons += "Parece requerir acceso al kernel, montaje o privilegios que una app Android normal no tiene."
+        }
+        if (cuda.any(text::contains)) {
+            blockers += Blocker.CUDA_OR_NVIDIA_GPU
+            technologies += "CUDA"
+            reasons += "Solicita CUDA/NVIDIA; el hardware móvil y los controladores no equivalen a un servidor CUDA."
+        }
+        if (desktopGui.any(text::contains)) {
+            blockers += Blocker.DESKTOP_GUI
+            reasons += "Detecta dependencias de interfaz gráfica de escritorio; necesitará adaptación o ejecución remota."
+        }
+
+        val python = evidence.declaredLanguage.equals("Python", true) ||
+            paths.any { it.endsWith(".py") } || "requirements.txt" in paths
         val node = evidence.declaredLanguage.equals("JavaScript", true) ||
             evidence.declaredLanguage.equals("TypeScript", true) ||
             paths.any { it.endsWith("package.json") || it.endsWith(".js") || it.endsWith(".ts") }
-        val java = evidence.declaredLanguage.equals("Java", true) || paths.any { it.endsWith(".java") || it.endsWith(".gradle") }
-        if (python) technologies += "Python"
-        if (node) technologies += "Node.js"
-        if (java) technologies += "Java/JVM"
-
-        val runtimeMissing = (python && !evidence.hasPythonRuntime) ||
-            (node && !evidence.hasNodeRuntime) || (java && !evidence.hasJavaRuntime)
-        if (runtimeMissing) {
-            reasons += "Se detectó un lenguaje cuyo motor no está disponible en esta instalación."
+        val java = evidence.declaredLanguage.equals("Java", true) ||
+            evidence.declaredLanguage.equals("Kotlin", true) ||
+            paths.any { it.endsWith(".java") || it.endsWith(".kt") || it.endsWith(".gradle") || it.endsWith(".gradle.kts") || it.endsWith("pom.xml") }
+        val rust = evidence.declaredLanguage.equals("Rust", true) ||
+            paths.any { it.endsWith(".rs") || it.endsWith("cargo.toml") }
+        val go = evidence.declaredLanguage.equals("Go", true) ||
+            paths.any { it.endsWith(".go") || it.endsWith("go.mod") }
+        val wasm = paths.any { it.endsWith(".wasm") || it.endsWith(".wat") } ||
+            text.contains("webassembly") || Regex("""\bwasm\b""").containsMatchIn(text)
+        val native = paths.any { path ->
+            path.endsWith(".c") || path.endsWith(".cc") || path.endsWith(".cpp") ||
+                path.endsWith(".h") || path.endsWith(".hpp") ||
+                nativeLibrarySuffixes.any(path::endsWith)
         }
 
-        val localCandidate = blockers.isEmpty() && !runtimeMissing && (python || node || java)
+        if (python) technologies += "Python"
+        if (node) technologies += "Node.js"
+        if (java) technologies += "Java/Kotlin"
+        if (rust) technologies += "Rust"
+        if (go) technologies += "Go"
+        if (wasm) technologies += "WebAssembly"
+        if (native) technologies += "Código nativo C/C++"
+
+        val runtimeMissing =
+            (python && !evidence.hasPythonRuntime) ||
+            (node && !evidence.hasNodeRuntime) ||
+            (java && !evidence.hasJavaRuntime) ||
+            (rust && !evidence.hasRustRuntime) ||
+            (go && !evidence.hasGoRuntime) ||
+            (wasm && !evidence.hasWasmRuntime)
+
+        if (runtimeMissing) {
+            reasons += "Se detectó un lenguaje cuyo motor o herramienta de compilación no está disponible en esta instalación."
+        }
+        if (native && !(python || node || java || rust || go || wasm)) {
+            blockers += Blocker.UNKNOWN_BUILD_SYSTEM
+            reasons += "Incluye código nativo; necesita identificar compilador, NDK y ABI antes de preparar."
+        }
+
+        val supportedAbiGroups = evidence.deviceAbis.mapNotNull(::abiGroup).toSet()
+        val nativePaths = paths.filter { path -> nativeLibrarySuffixes.any(path::endsWith) }
+        val nativeTargets = nativePaths.flatMap { path ->
+            listOf("arm64-v8a", "aarch64", "arm64", "armeabi-v7a", "armv7", "armhf",
+                "x86_64", "amd64", "i686", "x86").filter { path.contains(it) }
+        }.mapNotNull(::abiGroup).toSet()
+        if (nativeTargets.isNotEmpty() && supportedAbiGroups.isNotEmpty() &&
+            nativeTargets.intersect(supportedAbiGroups).isEmpty()
+        ) {
+            blockers += Blocker.UNSUPPORTED_NATIVE_ABI
+            reasons += "Los binarios nativos detectados no parecen incluir una ABI compatible con este teléfono."
+        }
+
+        if (technologies.isEmpty() && blockers.isEmpty()) {
+            blockers += Blocker.UNKNOWN_BUILD_SYSTEM
+            reasons += "No se pudo identificar un lenguaje o sistema de preparación compatible."
+        }
+
+        val hardBlockers = blockers - Blocker.UNKNOWN_BUILD_SYSTEM
+        val hasRunnableRuntime = (python && evidence.hasPythonRuntime) ||
+            (node && evidence.hasNodeRuntime) ||
+            (java && evidence.hasJavaRuntime) ||
+            (rust && evidence.hasRustRuntime) ||
+            (go && evidence.hasGoRuntime) ||
+            (wasm && evidence.hasWasmRuntime)
+        val localCandidate = hardBlockers.isEmpty() && !runtimeMissing && hasRunnableRuntime
+
         val route = when {
+            hardBlockers.isNotEmpty() && evidence.hasRemoteBackend -> ExecutionRoute.REMOTE_COMPUTE
+            hardBlockers.isNotEmpty() -> ExecutionRoute.DESKTOP_ONLY
+            Blocker.UNKNOWN_BUILD_SYSTEM in blockers -> ExecutionRoute.MANUAL_REVIEW
+            runtimeMissing -> ExecutionRoute.MANUAL_REVIEW
             localCandidate -> ExecutionRoute.LOCAL_ANDROID
-            blockers.isNotEmpty() && evidence.hasRemoteBackend -> ExecutionRoute.REMOTE_COMPUTE
-            blockers.isNotEmpty() -> ExecutionRoute.DESKTOP_ONLY
             evidence.hasLinuxUserland -> ExecutionRoute.LOCAL_ANDROID
             else -> ExecutionRoute.MANUAL_REVIEW
         }
-        if (route == ExecutionRoute.REMOTE_COMPUTE) reasons += "La ruta recomendada es un entorno remoto compatible; no se ejecutará en el teléfono."
-        if (route == ExecutionRoute.MANUAL_REVIEW) reasons += "No hay evidencia suficiente para recomendar una ejecución segura y compatible."
+
+        if (route == ExecutionRoute.REMOTE_COMPUTE) {
+            reasons += "La ruta recomendada es un entorno remoto compatible; no se ejecutará en el teléfono."
+        }
+        if (route == ExecutionRoute.MANUAL_REVIEW) {
+            reasons += "No hay evidencia suficiente para recomendar una ejecución segura y compatible."
+        }
         return ToolAssessment(route, blockers, technologies, reasons.distinct())
+    }
+
+    private fun abiGroup(abi: String): String? {
+        val value = abi.lowercase()
+        return when {
+            value in setOf("arm64-v8a", "aarch64", "arm64") -> "arm64"
+            value in setOf("armeabi-v7a", "armv7", "armhf") -> "armv7"
+            value in setOf("x86_64", "amd64") -> "x86_64"
+            value in setOf("x86", "i686") -> "x86"
+            else -> null
+        }
     }
 }

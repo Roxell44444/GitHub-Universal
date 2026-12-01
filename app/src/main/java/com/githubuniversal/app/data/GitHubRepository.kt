@@ -15,6 +15,8 @@ data class GitHubRepository(
 )
 
 data class RepositoryInspection(
+    val commitSha: String,
+    val analysisTruncated: Boolean,
     val paths: Set<String>,
     val project: ProjectAnalysis,
     val assessment: ToolAssessment,

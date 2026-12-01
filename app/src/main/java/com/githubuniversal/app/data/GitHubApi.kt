@@ -54,9 +54,22 @@ object GitHubApi {
         repository: GitHubRepository,
         deviceAbis: Set<String>
     ): RepositoryInspection = withContext(Dispatchers.IO) {
-        val branch = encode(repository.defaultBranch)
-        val treeUrl = "https://api.github.com/repos/" + repository.fullName + "/git/trees/" + branch + "?recursive=1"
+        // Pin analysis to one immutable commit so files cannot silently change mid-inspection.
+        val commitUrl = "https://api.github.com/repos/" + repository.fullName +
+            "/commits/" + encode(repository.defaultBranch)
+        val commitInfo = JSONObject(requestText(commitUrl, 15_000))
+        val commitSha = commitInfo.optString("sha")
+            .takeIf { it.matches(Regex("^[a-fA-F0-9]{40}$")) }
+            ?: throw IOException("GitHub no devolvió un identificador de commit válido.")
+        val treeSha = commitInfo.optJSONObject("commit")
+            ?.optJSONObject("tree")
+            ?.optString("sha")
+            ?.takeIf { it.matches(Regex("^[a-fA-F0-9]{40}$")) }
+            ?: throw IOException("No se pudo resolver el árbol del commit.")
+        val treeUrl = "https://api.github.com/repos/" + repository.fullName +
+            "/git/trees/" + treeSha + "?recursive=1"
         val treeRoot = JSONObject(requestText(treeUrl, 20_000))
+        val analysisTruncated = treeRoot.optBoolean("truncated")
         val tree = treeRoot.optJSONArray("tree")
             ?: throw IOException("GitHub no devolvió el árbol de archivos del repositorio.")
         val paths = linkedSetOf<String>()
@@ -73,8 +86,7 @@ object GitHubApi {
         val fileContents = linkedMapOf<String, String>()
         for (path in candidates.distinct().take(10)) {
             val rawUrl = "https://raw.githubusercontent.com/" + repository.fullName + "/" +
-                repository.defaultBranch.split('/').joinToString("/") { encode(it) } + "/" +
-                path.split('/').joinToString("/") { encode(it) }
+                commitSha + "/" + path.split('/').joinToString("/") { encode(it) }
             try {
                 fileContents[path] = requestText(rawUrl, 12_000, MAX_FILE_BYTES)
             } catch (_: Exception) {
@@ -95,12 +107,17 @@ object GitHubApi {
                 hasPythonRuntime = false,
                 hasNodeRuntime = false,
                 hasJavaRuntime = false,
+                hasRustRuntime = false,
+                hasGoRuntime = false,
+                hasWasmRuntime = false,
                 hasLinuxUserland = false,
                 hasRemoteBackend = false
             )
         )
-        val report = CompatibilityReportFactory.create(repository.fullName, assessment, project)
-        RepositoryInspection(paths, project, assessment, report)
+        val report = CompatibilityReportFactory.create(
+            repository.fullName, assessment, project, analysisTruncated
+        )
+        RepositoryInspection(commitSha, analysisTruncated, paths, project, assessment, report)
     }
 
     private fun encode(value: String): String =

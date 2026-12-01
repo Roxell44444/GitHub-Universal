@@ -371,7 +371,11 @@ private fun PrepareScreen(
                     Text(report.summary, style = MaterialTheme.typography.bodySmall)
                     HorizontalDivider()
                     Text("Tecnologías y requisitos detectados", fontWeight = FontWeight.SemiBold)
-                    Text(inspection.assessment.detectedTechnologies.ifEmpty { setOf("No se detectaron tecnologías reconocidas") }.joinToString(" · "))
+                    Text(report.detected.ifEmpty { listOf("No se detectaron tecnologías reconocidas") }.joinToString(" · "))
+                    Text("Commit inspeccionado: " + inspection.commitSha.take(12), style = MaterialTheme.typography.labelSmall)
+                    if (inspection.analysisTruncated) {
+                        Text("El árbol del repositorio llegó truncado; el análisis puede estar incompleto.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
                     if (inspection.assessment.blockers.isNotEmpty()) {
                         Text("Limitaciones", fontWeight = FontWeight.SemiBold)
                         Text(inspection.assessment.blockers.joinToString(" · ") { it.name.replace('_', ' ') })
