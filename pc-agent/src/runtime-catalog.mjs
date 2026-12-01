@@ -61,6 +61,34 @@ export const RUNTIMES = Object.freeze({
       if (args.length > 0) throw new Error("La compilación C/C++ inicial no acepta argumentos de programa todavía.");
       return ["bash", "-lc", 'g++ "$1" -o /tmp/ghu-program && exec /tmp/ghu-program', "ghu", entrypoint];
     }
+  },
+  r: {
+    label: "R",
+    image: "r-base:4.6.2",
+    command(entrypoint, args) { return ["Rscript", "--vanilla", entrypoint, ...args]; }
+  },
+  julia: {
+    label: "Julia",
+    image: "julia:1.13.4-bookworm",
+    command(entrypoint, args) { return ["julia", "--startup-file=no", entrypoint, ...args]; }
+  },
+  dart: {
+    label: "Dart",
+    image: "dart:3.14.1-sdk",
+    command(entrypoint, args) { return ["dart", "run", entrypoint, ...args]; }
+  },
+  swift: {
+    label: "Swift",
+    image: "swift:6.4.3-bookworm-slim",
+    command(entrypoint, args) { return ["swift", entrypoint, ...args]; }
+  },
+  dotnet: {
+    label: ".NET",
+    image: "mcr.microsoft.com/dotnet/sdk:10.0",
+    requiresManifest: ".csproj",
+    command(entrypoint, args) {
+      return ["dotnet", "run", "--project", entrypoint, "--no-launch-profile", "--", ...args];
+    }
   }
 });
 
@@ -75,7 +103,12 @@ const EXTENSIONS = Object.freeze({
   perl: [".pl"],
   lua: [".lua"],
   shell: [".sh", ".bash"],
-  cpp: [".c", ".cc", ".cpp", ".cxx"]
+  cpp: [".c", ".cc", ".cpp", ".cxx"],
+  r: [".r"],
+  julia: [".jl"],
+  dart: [".dart"],
+  swift: [".swift"],
+  dotnet: [".csproj"]
 });
 
 export function createRuntimeCommand(runtimeName, entrypoint, args, manifestNames = []) {
@@ -85,8 +118,13 @@ export function createRuntimeCommand(runtimeName, entrypoint, args, manifestName
   if (!EXTENSIONS[runtimeName].some((extension) => lowerEntry.endsWith(extension))) {
     throw new Error("Entrypoint extension is incompatible with " + runtimeName);
   }
-  if (runtime.requiresManifest && !manifestNames.includes(runtime.requiresManifest)) {
-    throw new Error(runtimeName + " execution requires " + runtime.requiresManifest);
+  if (runtime.requiresManifest) {
+    const required = runtime.requiresManifest.toLowerCase();
+    const hasManifest = manifestNames.some((name) => {
+      const value = String(name).toLowerCase();
+      return required.startsWith(".") ? value.endsWith(required) : value === required;
+    });
+    if (!hasManifest) throw new Error(runtimeName + " execution requires " + runtime.requiresManifest);
   }
   return { image: runtime.image, command: runtime.command(entrypoint, args) };
 }

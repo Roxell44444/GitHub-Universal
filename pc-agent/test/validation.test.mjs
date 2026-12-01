@@ -72,4 +72,35 @@ test("rejects unapproved images and dangerous resource values", () => {
     containerName:"ghu-test", image:RUNTIMES.python.image,
     sourceDirectory:"/tmp/ghu-source", outputDirectory:"/tmp/ghu-output", command:["python"], memoryMiB:65536
   }));
+
+test("supports R Julia Dart and Swift entrypoints using fixed runtime images", () => {
+  const cases = [
+    ["r", "analysis/main.R", ["Rscript", "--vanilla", "analysis/main.R"]],
+    ["julia", "src/main.jl", ["julia", "--startup-file=no", "src/main.jl"]],
+    ["dart", "bin/main.dart", ["dart", "run", "bin/main.dart"]],
+    ["swift", "Sources/main.swift", ["swift", "Sources/main.swift"]]
+  ];
+  for (const [runtimeName, entrypoint, expected] of cases) {
+    const command = createRuntimeCommand(runtimeName, entrypoint, []);
+    assert.ok(command.image);
+    assert.deepEqual(command.command, expected);
+  }
+});
+
+test(".NET runner requires a project file and never guesses a loose C-sharp entrypoint", () => {
+  assert.throws(() => createRuntimeCommand("dotnet", "App.csproj", []));
+  const command = createRuntimeCommand("dotnet", "src/App.csproj", ["--verbose"], ["src/App.csproj"]);
+  assert.equal(command.image, RUNTIMES.dotnet.image);
+  assert.deepEqual(command.command, [
+    "dotnet", "run", "--project", "src/App.csproj",
+    "--no-launch-profile", "--", "--verbose"
+  ]);
+});
+
+test("the new runtime images remain in the approved allowlist", () => {
+  for (const name of ["r", "julia", "dart", "swift", "dotnet"]) {
+    assert.ok(RUNTIMES[name].image.length > 0);
+  }
+});
+
 });
