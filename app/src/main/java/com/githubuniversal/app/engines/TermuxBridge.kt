@@ -100,11 +100,11 @@ object TermuxCommandPlanner {
             curl --fail --location --retry 2 --connect-timeout 20 --max-time 180 "$archiveUrl" -o "$archive"
             unzip -q "$archive" -d "$staging"
             top_dir="$(find "$staging" -mindepth 1 -maxdepth 1 -type d -print -quit)"
-            if [ -z "$top_dir" ]; then
+            if [ -z "\$top_dir" ]; then
               echo "El archivo del repositorio no contiene una carpeta raíz válida."
               exit 20
             fi
-            mv "$top_dir" "$destination"
+            mv "\$top_dir" "$destination"
             rm -rf "$staging" "$archive"
             echo "Proyecto preparado en: $destination"
             echo "Los scripts no se han ejecutado. Revisa el código antes de continuar."
