@@ -16,7 +16,7 @@ object InstallationPlanner {
         val detected = report.detected.map { it.lowercase() }
         val route = report.route.lowercase()
         return when {
-            route.contains("nube") || detected.any { it.contains("gpu") || it.contains("cuda") } -> InstallationPlan(
+            detected.any { it.contains("gpu") || it.contains("cuda") } -> InstallationPlan(
                 destination = "Entorno remoto compatible",
                 availability = "Depende de un servicio remoto y sus límites gratuitos",
                 steps = listOf(
