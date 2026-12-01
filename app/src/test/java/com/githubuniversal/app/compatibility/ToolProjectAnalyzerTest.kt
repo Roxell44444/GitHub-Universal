@@ -57,4 +57,21 @@ class ToolProjectAnalyzerTest {
         assertTrue("Docker/OCI" in result.technologies)
         assertTrue(ProjectRisk.NATIVE_BUILD in result.risks)
     }
+
+    @Test fun detectsJuliaDartSwiftAndDotNetProjects() {
+        val result = ToolProjectAnalyzer.analyze(
+            setOf(
+                "src/main.jl", "Project.toml",
+                "bin/main.dart", "pubspec.yaml",
+                "Sources/main.swift", "Package.swift",
+                "src/Example.csproj", "src/Program.cs"
+            )
+        )
+        assertTrue("Julia" in result.technologies)
+        assertTrue("Dart" in result.technologies)
+        assertTrue("Swift" in result.technologies)
+        assertTrue(".NET" in result.technologies)
+        assertTrue("src/Example.csproj" in result.entrypointCandidates)
+    }
+
 }

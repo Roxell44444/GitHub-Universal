@@ -25,7 +25,8 @@ object ToolProjectAnalyzer {
         "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock",
         "pom.xml", "build.gradle", "build.gradle.kts", "cargo.toml",
         "go.mod", "composer.json", "gemfile", "cpanfile", "makefile",
-        "dockerfile", "docker-compose.yml"
+        "dockerfile", "docker-compose.yml", "pubspec.yaml",
+        "package.swift", "project.toml", "global.json", "nuget.config"
     )
     private val lockNames = setOf(
         "poetry.lock", "uv.lock", "pipfile.lock", "package-lock.json",
@@ -41,6 +42,7 @@ object ToolProjectAnalyzer {
         "index.php", "main.php",
         "main.rb", "main.pl", "main.lua",
         "main.r", "index.r", "main.java", "app.java",
+        "main.jl", "main.dart", "main.swift",
         "main.c", "main.cc", "main.cpp", "main.cxx"
     )
 
@@ -51,7 +53,8 @@ object ToolProjectAnalyzer {
         val manifests = baseNames.intersect(manifestNames)
         val locks = baseNames.intersect(lockNames)
         val entries = originalPaths.filter { path ->
-            entryNames.contains(path.substringAfterLast('/').lowercase())
+            val baseName = path.substringAfterLast('/').lowercase()
+            entryNames.contains(baseName) || baseName.endsWith(".csproj")
         }.sorted()
         val text = fileContents.entries.joinToString("\n") { (path, body) ->
             path.lowercase() + "\n" + body.lowercase()
@@ -80,6 +83,12 @@ object ToolProjectAnalyzer {
             listOf(".c", ".cc", ".cpp", ".cxx", ".h", ".hpp").any(path::endsWith)
         }
         if (hasNativeSources) technologies += "C/C++"
+        if (entries.any { it.endsWith(".jl", true) } || "project.toml" in manifests) technologies += "Julia"
+        if (entries.any { it.endsWith(".dart", true) } || "pubspec.yaml" in manifests) technologies += "Dart"
+        if (entries.any { it.endsWith(".swift", true) } || "package.swift" in manifests) technologies += "Swift"
+        if (entries.any { it.endsWith(".csproj", true) || it.endsWith(".cs", true) } ||
+            normalized.any { it.endsWith(".sln") }
+        ) technologies += ".NET"
         if ("dockerfile" in manifests || "docker-compose.yml" in manifests) technologies += "Docker/OCI"
 
         val risks = linkedSetOf<ProjectRisk>()
