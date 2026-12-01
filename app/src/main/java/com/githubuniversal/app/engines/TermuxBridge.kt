@@ -122,7 +122,7 @@ object TermuxCommandPlanner {
             "java", "jvm", "kotlin" -> listOf("openjdk-21")
             "rust" -> listOf("rust")
             "go" -> listOf("golang")
-            "c", "c++", "native" -> listOf("clang", "make", "cmake")
+            "c", "c++", "c/c++", "native" -> listOf("clang", "make", "cmake")
             "php" -> listOf("php")
             "ruby" -> listOf("ruby")
             "perl" -> listOf("perl")
@@ -209,6 +209,24 @@ object TermuxCommandPlanner {
                     listOf(normalized),
                     "Ejecutar Shell"
                 )
+            normalized.endsWith(".java", true) &&
+                technologies.any { it.equals("Java", true) || it.equals("JVM", true) } ->
+                Triple(
+                    "/data/data/com.termux/files/usr/bin/java",
+                    listOf(normalized),
+                    "Ejecutar Java (archivo único)"
+                )
+            (normalized.endsWith(".c", true) ||
+                normalized.endsWith(".cc", true) ||
+                normalized.endsWith(".cpp", true) ||
+                normalized.endsWith(".cxx", true)) &&
+                technologies.any { it.equals("C/C++", true) } -> {
+                val compiler = if (normalized.endsWith(".c", true)) "clang" else "clang++"
+                val binary = projectDirectory + "/.github-universal-tool"
+                val compileAndRun = compiler + " " + shellQuote(normalized) +
+                    " -o " + shellQuote(binary) + " && exec " + shellQuote(binary)
+                Triple(TERMUX_BASH, listOf("-lc", compileAndRun), "Compilar y ejecutar C/C++")
+            }
             normalized.endsWith(".rs", true) &&
                 technologies.any { it.equals("Rust", true) } &&
                 projectFiles.any { it.substringAfterLast('/').equals("Cargo.toml", true) } ->
@@ -246,6 +264,9 @@ object TermuxCommandPlanner {
         ) { "El nombre del repositorio no tiene un formato válido." }
         return parts
     }
+
+    private fun shellQuote(value: String): String =
+        "'" + value.replace("'", "'\\''") + "'"
 
     private fun validateRelativePath(entrypoint: String): String {
         val normalized = entrypoint.replace('\\', '/')

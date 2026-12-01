@@ -40,7 +40,7 @@ object ToolProjectAnalyzer {
         "main.sh", "run.sh", "start.sh",
         "index.php", "main.php",
         "main.rb", "main.pl", "main.lua",
-        "main.r", "index.r",
+        "main.r", "index.r", "main.java", "app.java",
         "main.c", "main.cc", "main.cpp", "main.cxx"
     )
 

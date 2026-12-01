@@ -62,6 +62,23 @@ class TermuxCommandPlannerTest {
         assertEquals("/data/data/com.termux/files/usr/bin/php", php.executablePath)
     }
 
+    @Test fun compilesCAndCppUsingQuotedRelativePaths() {
+        val cpp = TermuxCommandPlanner.runEntrypoint(
+            "owner/tool", sha, "src/main file.cpp", setOf("C/C++")
+        )
+        assertEquals("/data/data/com.termux/files/usr/bin/bash", cpp.executablePath)
+        assertTrue(cpp.arguments[1].contains("'src/main file.cpp'"))
+        assertTrue(cpp.arguments[1].contains("clang++"))
+    }
+
+    @Test fun javaSourceFileUsesSingleFileLauncher() {
+        val java = TermuxCommandPlanner.runEntrypoint(
+            "owner/tool", sha, "src/Main.java", setOf("JVM")
+        )
+        assertEquals("/data/data/com.termux/files/usr/bin/java", java.executablePath)
+        assertEquals(listOf("src/Main.java"), java.arguments)
+    }
+
     @Test fun rustRequiresCargoManifestBeforeRunning() {
         assertTrue(runCatching {
             TermuxCommandPlanner.runEntrypoint("owner/tool", sha, "src/main.rs", setOf("Rust"))
