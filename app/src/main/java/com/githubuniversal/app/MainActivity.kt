@@ -5,6 +5,8 @@ import androidx.activity.ComponentActivity
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -57,6 +59,7 @@ import com.githubuniversal.app.engines.ExecutionEngineRegistry
 import com.githubuniversal.app.engines.TermuxBridge
 import com.githubuniversal.app.engines.TermuxCommandPlanner
 import com.githubuniversal.app.engines.TermuxCommandSpec
+import com.githubuniversal.app.engines.RemoteAgentArtifact
 import com.githubuniversal.app.engines.RemoteAgentClient
 import com.githubuniversal.app.engines.RemoteAgentConfig
 import com.githubuniversal.app.engines.RemoteAgentConfigValidator
@@ -499,6 +502,37 @@ private fun RunScreen(
     var remoteAllowNetwork by rememberSaveable { mutableStateOf(false) }
     var remoteConfirmation by remember { mutableStateOf(false) }
     var remoteJob by remember { mutableStateOf<RemoteAgentJob?>(null) }
+    var remoteArtifacts by remember { mutableStateOf(emptyList<RemoteAgentArtifact>()) }
+    var remoteArtifactsTruncated by remember { mutableStateOf(false) }
+    var pendingArtifact by remember { mutableStateOf<RemoteAgentArtifact?>(null) }
+
+    val artifactSaveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val artifact = pendingArtifact
+        val config = remoteConfig
+        val job = remoteJob
+        pendingArtifact = null
+        if (uri != null && artifact != null && config != null && job != null) {
+            scope.launch {
+                remoteBusy = true
+                remoteMessage = null
+                try {
+                    val output = context.contentResolver.openOutputStream(uri, "w")
+                        ?: throw IllegalStateException("Android no pudo abrir el destino seleccionado.")
+                    val bytes = output.use {
+                        RemoteAgentClient.downloadArtifact(config, job.id, artifact, it)
+                    }
+                    remoteMessage = "Archivo guardado y verificado: " + artifact.path +
+                        " (" + (bytes / 1024L) + " KiB)."
+                } catch (exception: Exception) {
+                    remoteMessage = exception.message ?: "No se pudo guardar el archivo."
+                } finally {
+                    remoteBusy = false
+                }
+            }
+        }
+    }
 
     fun launchConfirmed(command: TermuxCommandSpec) {
         termuxStatus = TermuxBridge.status(context)
@@ -598,6 +632,29 @@ private fun RunScreen(
         else -> null
     }
 
+    fun refreshRemoteArtifacts() {
+        val config = remoteConfig ?: return
+        val job = remoteJob ?: return
+        scope.launch {
+            remoteBusy = true
+            remoteMessage = null
+            try {
+                val result = RemoteAgentClient.listArtifacts(config, job.id)
+                remoteArtifacts = result.artifacts
+                remoteArtifactsTruncated = result.truncated
+                remoteMessage = when {
+                    result.error != null -> result.error
+                    result.artifacts.isEmpty() -> "Este trabajo no generó archivos nuevos o modificados."
+                    else -> "Se encontraron " + result.artifacts.size + " archivos generados."
+                }
+            } catch (exception: Exception) {
+                remoteMessage = exception.message ?: "No se pudo consultar la lista de archivos."
+            } finally {
+                remoteBusy = false
+            }
+        }
+    }
+
     fun submitRemoteJob() {
         val config = remoteConfig ?: return
         val selectedRepository = repository ?: return
@@ -617,6 +674,8 @@ private fun RunScreen(
                     allowNetwork = remoteAllowNetwork
                 )
                 remoteJob = job
+                remoteArtifacts = emptyList()
+                remoteArtifactsTruncated = false
                 remoteMessage = "Trabajo enviado al PC. Estado: " + job.status
             } catch (exception: Exception) {
                 remoteMessage = exception.message ?: "No se pudo enviar el trabajo al PC."
@@ -871,6 +930,44 @@ private fun RunScreen(
                             if (remoteJob!!.error != null) {
                                 Text(remoteJob!!.error ?: "", color = MaterialTheme.colorScheme.error,
                                     style = MaterialTheme.typography.bodySmall)
+                            }
+                            TextButton(onClick = ::refreshRemoteArtifacts, enabled = !remoteBusy) {
+                                Text(if (remoteBusy) "Consultando…" else "Ver archivos generados")
+                            }
+                            if (remoteArtifactsTruncated) {
+                                Text(
+                                    "La salida superó los límites de transferencia; se muestran solo los primeros archivos permitidos.",
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            remoteArtifacts.forEach { artifact ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(artifact.path, style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            (artifact.size / 1024L).toString() + " KiB · SHA-256 " + artifact.sha256.take(12),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            pendingArtifact = artifact
+                                            val safeName = artifact.path.substringAfterLast('/')
+                                                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                                                .ifBlank { "artifact.bin" }
+                                            artifactSaveLauncher.launch(safeName)
+                                        },
+                                        enabled = !remoteBusy
+                                    ) {
+                                        Text("Guardar")
+                                    }
+                                }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TextButton(onClick = { refreshRemoteJob() }, enabled = !remoteBusy) {
