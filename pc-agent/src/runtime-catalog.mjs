@@ -95,30 +95,34 @@ export function buildDockerArgs({
   containerName,
   image,
   sourceDirectory,
+  outputDirectory,
   command,
   memoryMiB = 1024,
   cpus = 1,
   allowNetwork = false
 }) {
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/.test(containerName)) {
-    throw new Error("Invalid container name");
-  }
-  if (!Object.values(RUNTIMES).some((runtime) => runtime.image === image)) {
-    throw new Error("Container image is not on the approved runtime list");
-  }
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/.test(containerName)) throw new Error("Invalid container name");
+  if (!Object.values(RUNTIMES).some((runtime) => runtime.image === image)) throw new Error("Container image is not on the approved runtime list");
   if (!Array.isArray(command) || command.length === 0 ||
       command.some((part) => typeof part !== "string" || part.length > 4096 || part.includes("\0"))) {
     throw new Error("Invalid container command");
   }
-  if (!Number.isInteger(memoryMiB) || memoryMiB < 128 || memoryMiB > 4096) {
-    throw new Error("memoryMiB must be between 128 and 4096");
-  }
-  if (typeof cpus !== "number" || !Number.isFinite(cpus) || cpus < 0.25 || cpus > 4) {
-    throw new Error("cpus must be between 0.25 and 4");
-  }
-  if (typeof sourceDirectory !== "string" || sourceDirectory.length === 0) {
-    throw new Error("Missing source directory");
-  }
+  if (!Number.isInteger(memoryMiB) || memoryMiB < 128 || memoryMiB > 4096) throw new Error("memoryMiB must be between 128 and 4096");
+  if (typeof cpus !== "number" || !Number.isFinite(cpus) || cpus < 0.25 || cpus > 4) throw new Error("cpus must be between 0.25 and 4");
+  if (typeof sourceDirectory !== "string" || sourceDirectory.length === 0) throw new Error("Missing source directory");
+  if (typeof outputDirectory !== "string" || outputDirectory.length === 0) throw new Error("Missing output directory");
+
+  const wrapper = [
+    "set -eu",
+    "cp -a /source/. /workspace/",
+    "cd /workspace",
+    "set +e",
+    '"$@"',
+    "status=$?",
+    "set -e",
+    "find /workspace -type f -exec sh -c 'for file do rel=$(printf \"%s\" \"$file\" | sed \"s#^/workspace/##\"); target=\"/output/$rel\"; mkdir -p \"$(dirname \"$target\")\"; cp -- \"$file\" \"$target\"; done' sh {} +",
+    'exit "$status"'
+  ].join("\n");
 
   return [
     "run", "--rm", "--init", "--name", containerName,
@@ -131,7 +135,9 @@ export function buildDockerArgs({
     "--cpus=" + String(cpus),
     "--ulimit=nofile=1024:1024",
     "--tmpfs", "/tmp:rw,nosuid,nodev,size=128m",
-    "--mount", "type=bind,source=" + sourceDirectory + ",target=/workspace,readonly",
+    "--tmpfs", "/workspace:rw,exec,nosuid,nodev,size=512m,uid=65534,gid=65534,mode=0700",
+    "--mount", "type=bind,source=" + sourceDirectory + ",target=/source,readonly",
+    "--mount", "type=bind,source=" + outputDirectory + ",target=/output",
     "--workdir=/workspace",
     "--user=65534:65534",
     "--env=HOME=/tmp",
@@ -142,6 +148,7 @@ export function buildDockerArgs({
     "--env=GOPATH=/tmp/go",
     "--env=CARGO_HOME=/tmp/cargo",
     image,
+    "/bin/sh", "-c", wrapper, "ghu",
     ...command
   ];
 }
