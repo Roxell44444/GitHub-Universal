@@ -1,0 +1,523 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+import https from "node:https";
+import { spawn, spawnSync } from "node:child_process";
+import { X509Certificate } from "node:crypto";
+import { fileURLToPath } from "node:url";
+
+import { validateJobRequest } from "./validation.mjs";
+import { RUNTIMES, createRuntimeCommand, buildDockerArgs } from "./runtime-catalog.mjs";
+
+const VERSION = "0.1.0";
+const HOST = process.env.GHU_AGENT_HOST || "0.0.0.0";
+const PORT = Number(process.env.GHU_AGENT_PORT || 47831);
+const HOME_DIR = process.env.GHU_AGENT_HOME || path.join(os.homedir(), ".github-universal-agent");
+const JOB_ROOT = path.join(HOME_DIR, "jobs");
+const MAX_BODY_BYTES = 32 * 1024;
+const MAX_LOG_CHARS = 256 * 1024;
+const MAX_QUEUE = 3;
+
+function ensurePrivateDirectory(directory) {
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  try { fs.chmodSync(directory, 0o700); } catch {}
+}
+
+function runSync(command, args, options = {}) {
+  const result = spawnSync(command, args, {
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: options.timeoutMs || 30_000,
+    stdio: ["ignore", "pipe", "pipe"],
+    env: options.env || process.env
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    const detail = String(result.stderr || result.stdout || "").slice(-3000);
+    throw new Error(command + " failed: " + detail);
+  }
+  return String(result.stdout || "");
+}
+
+function ensureTlsAndToken() {
+  ensurePrivateDirectory(HOME_DIR);
+  const keyPath = path.join(HOME_DIR, "agent-key.pem");
+  const certPath = path.join(HOME_DIR, "agent-cert.pem");
+  const tokenPath = path.join(HOME_DIR, "agent-token.txt");
+  let generatedPairing = false;
+
+  if (!fs.existsSync(keyPath) || !fs.existsSync(certPath)) {
+    runSync("openssl", [
+      "req", "-x509", "-newkey", "rsa:3072",
+      "-keyout", keyPath,
+      "-out", certPath,
+      "-days", "365",
+      "-nodes",
+      "-subj", "/CN=GitHub Universal PC Agent"
+    ]);
+    try { fs.chmodSync(keyPath, 0o600); } catch {}
+    try { fs.chmodSync(certPath, 0o600); } catch {}
+  }
+
+  if (!fs.existsSync(tokenPath)) {
+    fs.writeFileSync(
+      tokenPath,
+      crypto.randomBytes(32).toString("base64url") + "\n",
+      { mode: 0o600 }
+    );
+    try { fs.chmodSync(tokenPath, 0o600); } catch {}
+    generatedPairing = true;
+  }
+
+  const certificatePem = fs.readFileSync(certPath, "utf8");
+  const certificate = new X509Certificate(certificatePem);
+  const fingerprint = certificate.fingerprint256.replaceAll(":", "").toLowerCase();
+  const token = fs.readFileSync(tokenPath, "utf8").trim();
+  if (token.length < 40) throw new Error("Agent pairing token is invalid.");
+
+  return {
+    key: fs.readFileSync(keyPath),
+    cert: fs.readFileSync(certPath),
+    fingerprint,
+    token,
+    generatedPairing,
+    tokenPath
+  };
+}
+
+function requestEnvironment(workDirectory) {
+  const env = {
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_OPTIONAL_LOCKS: "0",
+    HOME: workDirectory,
+    LC_ALL: "C"
+  };
+  for (const name of ["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR"]) {
+    if (process.env[name]) env[name] = process.env[name];
+  }
+  return env;
+}
+
+function runLimited(command, args, options = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      cwd: options.cwd,
+      env: options.env || process.env,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const maxChars = options.maxChars || MAX_LOG_CHARS;
+    const timeoutMs = options.timeoutMs || 60_000;
+
+    const append = (current, chunk) => {
+      const available = Math.max(0, maxChars - current.length);
+      if (available === 0) return current;
+      return current + chunk.toString("utf8", 0, Math.min(chunk.length, available));
+    };
+    child.stdout.on("data", (chunk) => { stdout = append(stdout, chunk); });
+    child.stderr.on("data", (chunk) => { stderr = append(stderr, chunk); });
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      child.kill("SIGTERM");
+      const forceTimer = setTimeout(() => child.kill("SIGKILL"), 3000);
+      forceTimer.unref?.();
+      settled = true;
+      reject(new Error(command + " exceeded its time limit"));
+    }, timeoutMs);
+    timer.unref?.();
+
+    child.on("error", (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on("close", (code, signal) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (code !== 0) {
+        const error = new Error(
+          command + " exited with " + String(code) +
+          (signal ? " (" + signal + ")" : "") + ": " + stderr.slice(-3000)
+        );
+        error.stdout = stdout;
+        error.stderr = stderr;
+        error.exitCode = code;
+        reject(error);
+      } else {
+        resolve({ stdout, stderr, exitCode: code });
+      }
+    });
+  });
+}
+
+function publicJob(job) {
+  return {
+    id: job.id,
+    repo: job.request.repo,
+    sha: job.request.sha,
+    runtime: job.request.runtime,
+    entrypoint: job.request.entrypoint,
+    status: job.status,
+    createdAt: job.createdAt,
+    startedAt: job.startedAt || null,
+    completedAt: job.completedAt || null,
+    exitCode: job.exitCode ?? null,
+    timedOut: Boolean(job.timedOut),
+    allowNetwork: job.request.allowNetwork,
+    stdout: job.stdout,
+    stderr: job.stderr,
+    error: job.error || null
+  };
+}
+
+class JobManager {
+  constructor() {
+    this.jobs = new Map();
+    this.queue = [];
+    this.active = false;
+  }
+
+  submit(request) {
+    const waiting = [...this.jobs.values()].filter((job) =>
+      ["queued", "preparing", "running"].includes(job.status)
+    ).length;
+    if (waiting >= MAX_QUEUE) throw new Error("PC agent queue is full; try again after a job finishes.");
+
+    const job = {
+      id: crypto.randomUUID(),
+      request,
+      status: "queued",
+      createdAt: new Date().toISOString(),
+      stdout: "",
+      stderr: "",
+      error: null,
+      cancelled: false
+    };
+    this.jobs.set(job.id, job);
+    this.queue.push(job.id);
+    this.pump();
+    return publicJob(job);
+  }
+
+  get(id) {
+    const job = this.jobs.get(id);
+    return job ? publicJob(job) : null;
+  }
+
+  async cancel(id) {
+    const job = this.jobs.get(id);
+    if (!job) return null;
+    if (["completed", "failed", "cancelled"].includes(job.status)) return publicJob(job);
+
+    job.cancelled = true;
+    job.status = "cancelled";
+    job.completedAt = new Date().toISOString();
+    if (job.containerName) {
+      spawn("docker", ["kill", job.containerName], { windowsHide: true, stdio: "ignore" });
+    }
+    if (job.dockerProcess) job.dockerProcess.kill("SIGTERM");
+    return publicJob(job);
+  }
+
+  pump() {
+    if (this.active) return;
+    const id = this.queue.shift();
+    if (!id) return;
+    const job = this.jobs.get(id);
+    if (!job || job.cancelled) {
+      this.pump();
+      return;
+    }
+
+    this.active = true;
+    this.execute(job).catch((error) => {
+      if (!job.cancelled) {
+        job.status = "failed";
+        job.error = String(error?.message || error).slice(0, 4000);
+        job.completedAt = new Date().toISOString();
+        if (error?.stdout) job.stdout = String(error.stdout).slice(0, MAX_LOG_CHARS);
+        if (error?.stderr) job.stderr = String(error.stderr).slice(0, MAX_LOG_CHARS);
+      }
+    }).finally(() => {
+      this.active = false;
+      this.pump();
+    });
+  }
+
+  async execute(job) {
+    const request = job.request;
+    const workDirectory = fs.mkdtempSync(path.join(JOB_ROOT, "job-"));
+    const sourceDirectory = path.join(workDirectory, "source");
+    const emptyTemplate = path.join(workDirectory, "empty-git-template");
+    fs.mkdirSync(sourceDirectory, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(emptyTemplate, { recursive: true, mode: 0o700 });
+    const env = requestEnvironment(workDirectory);
+    const hookConfig = ["-c", "core.hooksPath=" + emptyTemplate];
+    job.workDirectory = workDirectory;
+    job.status = "preparing";
+
+    try {
+      await runLimited("git", ["init", "--quiet", "--template=" + emptyTemplate], {
+        cwd: sourceDirectory, env, timeoutMs: 30_000
+      });
+      await runLimited("git", [
+        ...hookConfig,
+        "-c", "protocol.file.allow=never",
+        "remote", "add", "origin",
+        "https://github.com/" + request.repo + ".git"
+      ], { cwd: sourceDirectory, env, timeoutMs: 30_000 });
+      await runLimited("git", [
+        ...hookConfig,
+        "-c", "protocol.file.allow=never",
+        "fetch", "--depth=1", "--no-recurse-submodules", "origin", request.sha
+      ], { cwd: sourceDirectory, env, timeoutMs: 120_000 });
+      await runLimited("git", [
+        ...hookConfig,
+        "checkout", "--quiet", "--detach", "FETCH_HEAD"
+      ], { cwd: sourceDirectory, env, timeoutMs: 30_000 });
+
+      const resolved = (await runLimited("git", ["rev-parse", "HEAD"], {
+        cwd: sourceDirectory, env, timeoutMs: 15_000
+      })).stdout.trim().toLowerCase();
+      if (resolved !== request.sha) throw new Error("Fetched source did not resolve to the requested commit SHA.");
+      if (job.cancelled) return;
+
+      const manifestNames = fs.existsSync(path.join(sourceDirectory, "Cargo.toml"))
+        ? ["Cargo.toml"] : [];
+      const runtime = createRuntimeCommand(request.runtime, request.entrypoint, request.args, manifestNames);
+      await this.ensureImage(runtime.image, job);
+      if (job.cancelled) return;
+
+      const containerName = "ghu-" + job.id.replaceAll("-", "").slice(0, 24);
+      job.containerName = containerName;
+      const dockerArgs = buildDockerArgs({
+        containerName,
+        image: runtime.image,
+        sourceDirectory,
+        command: runtime.command,
+        memoryMiB: request.memoryMiB,
+        cpus: request.cpus,
+        allowNetwork: request.allowNetwork
+      });
+      job.status = "running";
+      job.startedAt = new Date().toISOString();
+
+      await new Promise((resolve, reject) => {
+        const child = spawn("docker", dockerArgs, {
+          windowsHide: true,
+          stdio: ["ignore", "pipe", "pipe"]
+        });
+        job.dockerProcess = child;
+        let stdout = "";
+        let stderr = "";
+        let settled = false;
+
+        const append = (current, chunk) => {
+          const available = Math.max(0, MAX_LOG_CHARS - current.length);
+          if (available === 0) return current;
+          return current + chunk.toString("utf8", 0, Math.min(chunk.length, available));
+        };
+        child.stdout.on("data", (chunk) => { stdout = append(stdout, chunk); });
+        child.stderr.on("data", (chunk) => { stderr = append(stderr, chunk); });
+
+        const timer = setTimeout(() => {
+          if (settled) return;
+          job.timedOut = true;
+          spawn("docker", ["kill", containerName], { windowsHide: true, stdio: "ignore" });
+          child.kill("SIGTERM");
+          const forceTimer = setTimeout(() => child.kill("SIGKILL"), 3000);
+          forceTimer.unref?.();
+        }, request.timeoutSeconds * 1000);
+        timer.unref?.();
+
+        child.on("error", (error) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          reject(error);
+        });
+        child.on("close", (code, signal) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          job.dockerProcess = null;
+          job.stdout = stdout;
+          job.stderr = stderr;
+          job.exitCode = code;
+          job.completedAt = new Date().toISOString();
+          if (job.cancelled) {
+            job.status = "cancelled";
+          } else if (job.timedOut) {
+            job.status = "failed";
+            job.error = "Execution exceeded the configured timeout.";
+          } else if (code === 0) {
+            job.status = "completed";
+          } else {
+            job.status = "failed";
+            job.error = "Container exited with code " + String(code) +
+              (signal ? " (" + signal + ")" : "");
+          }
+          resolve();
+        });
+      });
+    } finally {
+      if (job.containerName) {
+        spawn("docker", ["rm", "-f", job.containerName], { windowsHide: true, stdio: "ignore" });
+      }
+      try { fs.rmSync(workDirectory, { recursive: true, force: true }); } catch {}
+      if (job.status === "preparing") {
+        job.status = job.cancelled ? "cancelled" : "failed";
+        job.completedAt = new Date().toISOString();
+      }
+    }
+  }
+
+  async ensureImage(image, job) {
+    const check = spawnSync("docker", ["image", "inspect", image], {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 30_000
+    });
+    if (check.status === 0) return;
+    job.status = "preparing";
+    await runLimited("docker", ["pull", image], { timeoutMs: 300_000, maxChars: 24 * 1024 });
+  }
+}
+
+function readJson(request) {
+  return new Promise((resolve, reject) => {
+    let bytes = 0;
+    const chunks = [];
+    request.on("data", (chunk) => {
+      bytes += chunk.length;
+      if (bytes > MAX_BODY_BYTES) {
+        reject(new Error("Request body exceeds 32 KiB"));
+        request.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    request.on("end", () => {
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))); }
+      catch { reject(new Error("Request body is not valid JSON")); }
+    });
+    request.on("error", reject);
+  });
+}
+
+function sendJson(response, statusCode, value) {
+  const body = Buffer.from(JSON.stringify(value));
+  response.writeHead(statusCode, {
+    "content-type": "application/json; charset=utf-8",
+    "content-length": body.length,
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff"
+  });
+  response.end(body);
+}
+
+function authorize(request, expectedToken) {
+  const header = request.headers.authorization || "";
+  const supplied = header.startsWith("Bearer ") ? header.slice(7) : "";
+  const a = Buffer.from(supplied);
+  const b = Buffer.from(expectedToken);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+async function handleRequest(request, response, manager, token) {
+  const url = new URL(request.url || "/", "https://localhost");
+  if (request.method === "GET" && url.pathname === "/v1/health") {
+    return sendJson(response, 200, {
+      ok: true,
+      name: "GitHub Universal PC Agent",
+      version: VERSION
+    });
+  }
+
+  if (!authorize(request, token)) {
+    return sendJson(response, 401, { error: "Unauthorized" });
+  }
+
+  if (request.method === "GET" && url.pathname === "/v1/engines") {
+    return sendJson(response, 200, {
+      engines: Object.entries(RUNTIMES).map(([id, runtime]) => ({
+        id,
+        name: runtime.label,
+        image: runtime.image
+      }))
+    });
+  }
+
+  if (request.method === "POST" && url.pathname === "/v1/jobs") {
+    try {
+      const input = await readJson(request);
+      const job = manager.submit(validateJobRequest(input));
+      return sendJson(response, 202, job);
+    } catch (error) {
+      return sendJson(response, 400, { error: String(error?.message || error) });
+    }
+  }
+
+  const match = url.pathname.match(/^\/v1\/jobs\/([a-f0-9-]{36})$/);
+  if (match && request.method === "GET") {
+    const job = manager.get(match[1]);
+    return job ? sendJson(response, 200, job) : sendJson(response, 404, { error: "Job not found" });
+  }
+  if (match && request.method === "DELETE") {
+    const job = await manager.cancel(match[1]);
+    return job ? sendJson(response, 200, job) : sendJson(response, 404, { error: "Job not found" });
+  }
+  return sendJson(response, 404, { error: "Endpoint not found" });
+}
+
+async function main() {
+  ensurePrivateDirectory(JOB_ROOT);
+  const pairing = ensureTlsAndToken();
+  const manager = new JobManager();
+  const server = https.createServer({ key: pairing.key, cert: pairing.cert }, (request, response) => {
+    handleRequest(request, response, manager, pairing.token).catch((error) => {
+      if (!response.headersSent) sendJson(response, 500, { error: "Internal agent error" });
+      else response.destroy();
+      process.stderr.write(String(error?.stack || error) + "\n");
+    });
+  });
+
+  server.listen(PORT, HOST, () => {
+    process.stdout.write("GitHub Universal PC Agent " + VERSION + "\n");
+    process.stdout.write("Listening: https://" + HOST + ":" + PORT + "\n");
+    process.stdout.write("TLS certificate SHA-256: " + pairing.fingerprint + "\n");
+    process.stdout.write("Agent token file: " + pairing.tokenPath + "\n");
+    if (pairing.generatedPairing) {
+      process.stdout.write("PAIRING TOKEN (copy it into the Android app now): " + pairing.token + "\n");
+    } else {
+      process.stdout.write("Pairing token already exists; read it locally from the token file.\n");
+    }
+    process.stdout.write("Do not port-forward this agent to the public internet. Prefer a trusted LAN or VPN.\n");
+  });
+
+  const shutdown = () => {
+    server.close(() => process.exit(0));
+    for (const job of manager.jobs.values()) {
+      if (job.containerName) {
+        spawn("docker", ["kill", job.containerName], { windowsHide: true, stdio: "ignore" });
+      }
+    }
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    process.stderr.write(String(error?.stack || error) + "\n");
+    process.exitCode = 1;
+  });
+}
