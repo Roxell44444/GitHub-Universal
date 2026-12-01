@@ -510,6 +510,11 @@ private fun RunScreen(
         projectTechnology.any { it.equals("Go", true) } -> "Go"
         projectTechnology.any { it.equals("Rust", true) } -> "Rust"
         projectTechnology.any { it.equals("C/C++", true) } -> "C/C++"
+        projectTechnology.any { it.equals("PHP", true) } -> "PHP"
+        projectTechnology.any { it.equals("Ruby", true) } -> "Ruby"
+        projectTechnology.any { it.equals("Perl", true) } -> "Perl"
+        projectTechnology.any { it.equals("Lua", true) } -> "Lua"
+        projectTechnology.any { it.equals("Shell", true) } -> "Shell"
         else -> null
     }
     val entrypoint = inspection?.project?.entrypointCandidates?.firstOrNull { path ->
@@ -517,6 +522,12 @@ private fun RunScreen(
             path.endsWith(".py", true) -> projectTechnology.any { it.equals("Python", true) }
             path.endsWith(".js", true) -> projectTechnology.any { it.equals("Node.js", true) }
             path.endsWith(".go", true) -> projectTechnology.any { it.equals("Go", true) }
+            path.endsWith(".php", true) -> projectTechnology.any { it.equals("PHP", true) }
+            path.endsWith(".rb", true) -> projectTechnology.any { it.equals("Ruby", true) }
+            path.endsWith(".pl", true) -> projectTechnology.any { it.equals("Perl", true) }
+            path.endsWith(".lua", true) -> projectTechnology.any { it.equals("Lua", true) }
+            path.endsWith(".sh", true) || path.endsWith(".bash", true) -> projectTechnology.any { it.equals("Shell", true) }
+            path.endsWith(".rs", true) -> projectTechnology.any { it.equals("Rust", true) }
             else -> false
         }
     }
@@ -612,7 +623,7 @@ private fun RunScreen(
                     ) {
                         Text("Preparar este proyecto en Termux")
                     }
-                    if (primaryRuntime != null) {
+                    if (primaryRuntime != null && primaryRuntime != "Shell") {
                         Button(
                             onClick = {
                                 confirmation = TermuxCommandPlanner.installRuntime(primaryRuntime)

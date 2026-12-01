@@ -131,11 +131,12 @@ object TermuxCommandPlanner {
             "ruby" -> listOf("ruby")
             "perl" -> listOf("perl")
             "lua" -> listOf("lua")
+            "shell" -> listOf("bash")
             else -> throw IllegalArgumentException("No existe todavía un paquete automático para " + technology + ".")
         }
         return TermuxCommandSpec(
             executablePath = TERMUX_PKG,
-            arguments = listOf("install", "-y") + packages,
+            arguments = listOf("install") + packages,
             workingDirectory = "~/",
             label = "Instalar motor " + technology,
             description = "Instala paquetes desde los repositorios configurados en Termux."
@@ -146,7 +147,8 @@ object TermuxCommandPlanner {
         fullName: String,
         commitSha: String,
         entrypoint: String,
-        technologies: Set<String>
+        technologies: Set<String>,
+        projectFiles: Set<String> = emptySet()
     ): TermuxCommandSpec {
         val projectDirectory = projectDirectory(fullName, commitSha)
         val normalized = entrypoint.replace('\\', '/')
@@ -165,8 +167,20 @@ object TermuxCommandPlanner {
                 Triple("/data/data/com.termux/files/usr/bin/node", listOf(normalized), "Ejecutar Node.js")
             normalized.endsWith(".go", true) && technologies.any { it.equals("Go", true) } ->
                 Triple("/data/data/com.termux/files/usr/bin/go", listOf("run", normalized), "Ejecutar Go")
-            normalized.endsWith(".rs", true) && technologies.any { it.equals("Rust", true) } ->
-                Triple("/data/data/com.termux/files/usr/bin/rustc", listOf(normalized, "-o", "github-universal-tool"), "Compilar Rust")
+            normalized.endsWith(".php", true) && technologies.any { it.equals("PHP", true) } ->
+                Triple("/data/data/com.termux/files/usr/bin/php", listOf(normalized), "Ejecutar PHP")
+            normalized.endsWith(".rb", true) && technologies.any { it.equals("Ruby", true) } ->
+                Triple("/data/data/com.termux/files/usr/bin/ruby", listOf(normalized), "Ejecutar Ruby")
+            normalized.endsWith(".pl", true) && technologies.any { it.equals("Perl", true) } ->
+                Triple("/data/data/com.termux/files/usr/bin/perl", listOf(normalized), "Ejecutar Perl")
+            normalized.endsWith(".lua", true) && technologies.any { it.equals("Lua", true) } ->
+                Triple("/data/data/com.termux/files/usr/bin/lua", listOf(normalized), "Ejecutar Lua")
+            (normalized.endsWith(".sh", true) || normalized.endsWith(".bash", true)) &&
+                technologies.any { it.equals("Shell", true) } ->
+                Triple("/data/data/com.termux/files/usr/bin/bash", listOf(normalized), "Ejecutar Shell")
+            normalized.endsWith(".rs", true) && technologies.any { it.equals("Rust", true) } &&
+                projectFiles.any { it.substringAfterLast('/').equals("Cargo.toml", true) } ->
+                Triple("/data/data/com.termux/files/usr/bin/cargo", listOf("run"), "Ejecutar Rust/Cargo")
             else -> throw IllegalArgumentException("No se reconoce una orden de inicio segura para " + normalized + ".")
         }
 

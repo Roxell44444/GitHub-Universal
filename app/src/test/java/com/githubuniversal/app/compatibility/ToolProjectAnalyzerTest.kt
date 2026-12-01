@@ -38,4 +38,23 @@ class ToolProjectAnalyzerTest {
         assertTrue(result.needsManualReview)
         assertTrue(result.manifests.isEmpty())
     }
+
+    @Test fun detectsAdditionalScriptLanguagesAndPreservesCaseInEntrypoints() {
+        val result = ToolProjectAnalyzer.analyze(
+            setOf("RUN.sh", "main.php", "tools/Main.R", "Gemfile", "cpanfile", "Cargo.toml")
+        )
+        assertTrue("Shell" in result.technologies)
+        assertTrue("PHP" in result.technologies)
+        assertTrue("R" in result.technologies)
+        assertTrue("Ruby" in result.technologies)
+        assertTrue("Perl" in result.technologies)
+        assertEquals(listOf("RUN.sh", "main.php", "tools/Main.R"), result.entrypointCandidates)
+    }
+
+    @Test fun detectsCCppAndDockerManifest() {
+        val result = ToolProjectAnalyzer.analyze(setOf("src/main.cpp", "Dockerfile", "docker-compose.yml"))
+        assertTrue("C/C++" in result.technologies)
+        assertTrue("Docker/OCI" in result.technologies)
+        assertTrue(ProjectRisk.NATIVE_BUILD in result.risks)
+    }
 }

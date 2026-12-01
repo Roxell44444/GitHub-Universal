@@ -22,11 +22,11 @@ class TermuxCommandPlannerTest {
 
     @Test fun runtimePackagesAreSelectedFromKnownAllowlist() {
         assertEquals(
-            listOf("install", "-y", "python"),
+            listOf("install", "python"),
             TermuxCommandPlanner.installRuntime("Python").arguments
         )
         assertEquals(
-            listOf("install", "-y", "nodejs-lts"),
+            listOf("install", "nodejs-lts"),
             TermuxCommandPlanner.installRuntime("Node.js").arguments
         )
         assertTrue(runCatching { TermuxCommandPlanner.installRuntime("unknown") }.isFailure)
@@ -53,5 +53,23 @@ class TermuxCommandPlannerTest {
         assertTrue(runCatching {
             TermuxCommandPlanner.runEntrypoint("owner/tool", sha, "main.ts", setOf("Node.js"))
         }.isFailure)
+    }
+
+    @Test fun supportsShellAndPhpEntrypoints() {
+        val shell = TermuxCommandPlanner.runEntrypoint("owner/tool", sha, "run.sh", setOf("Shell"))
+        val php = TermuxCommandPlanner.runEntrypoint("owner/tool", sha, "index.php", setOf("PHP"))
+        assertEquals("/data/data/com.termux/files/usr/bin/bash", shell.executablePath)
+        assertEquals("/data/data/com.termux/files/usr/bin/php", php.executablePath)
+    }
+
+    @Test fun rustRequiresCargoManifestBeforeRunning() {
+        assertTrue(runCatching {
+            TermuxCommandPlanner.runEntrypoint("owner/tool", sha, "src/main.rs", setOf("Rust"))
+        }.isFailure)
+        val cargo = TermuxCommandPlanner.runEntrypoint(
+            "owner/tool", sha, "src/main.rs", setOf("Rust"), setOf("Cargo.toml", "src/main.rs")
+        )
+        assertEquals("/data/data/com.termux/files/usr/bin/cargo", cargo.executablePath)
+        assertEquals(listOf("run"), cargo.arguments)
     }
 }

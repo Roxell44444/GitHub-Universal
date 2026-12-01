@@ -1,9 +1,5 @@
 package com.githubuniversal.app.compatibility
 
-/**
- * Conservative, explainable capability classification for GitHub projects.
- * This is a preflight estimate, never a security audit or a guarantee of execution.
- */
 enum class ExecutionRoute { LOCAL_ANDROID, REMOTE_COMPUTE, DESKTOP_ONLY, MANUAL_REVIEW }
 
 enum class Blocker {
@@ -23,6 +19,13 @@ data class ToolEvidence(
     val hasRustRuntime: Boolean = false,
     val hasGoRuntime: Boolean = false,
     val hasWasmRuntime: Boolean = false,
+    val hasPhpRuntime: Boolean = false,
+    val hasRubyRuntime: Boolean = false,
+    val hasPerlRuntime: Boolean = false,
+    val hasLuaRuntime: Boolean = false,
+    val hasShellRuntime: Boolean = false,
+    val hasRRuntime: Boolean = false,
+    val hasCCompiler: Boolean = false,
     val hasLinuxUserland: Boolean = false,
     val hasRemoteBackend: Boolean = false
 )
@@ -98,21 +101,35 @@ object ToolCompatibilityClassifier {
             paths.any { it.endsWith(".rs") || it.endsWith("cargo.toml") }
         val go = evidence.declaredLanguage.equals("Go", true) ||
             paths.any { it.endsWith(".go") || it.endsWith("go.mod") }
+        val php = evidence.declaredLanguage.equals("PHP", true) ||
+            paths.any { it.endsWith(".php") || it.endsWith("composer.json") }
+        val ruby = evidence.declaredLanguage.equals("Ruby", true) ||
+            paths.any { it.endsWith(".rb") || it.endsWith("gemfile") }
+        val perl = evidence.declaredLanguage.equals("Perl", true) ||
+            paths.any { it.endsWith(".pl") || it.endsWith("cpanfile") }
+        val lua = evidence.declaredLanguage.equals("Lua", true) || paths.any { it.endsWith(".lua") }
+        val shell = evidence.declaredLanguage.equals("Shell", true) ||
+            paths.any { it.endsWith(".sh") || it.endsWith(".bash") }
+        val r = evidence.declaredLanguage.equals("R", true) || paths.any { it.endsWith(".r") }
+        val cCpp = evidence.declaredLanguage in setOf("C", "C++") ||
+            paths.any { it.endsWith(".c") || it.endsWith(".cc") || it.endsWith(".cpp") || it.endsWith(".h") || it.endsWith(".hpp") }
         val wasm = paths.any { it.endsWith(".wasm") || it.endsWith(".wat") } ||
             text.contains("webassembly") || Regex("""\bwasm\b""").containsMatchIn(text)
-        val native = paths.any { path ->
-            path.endsWith(".c") || path.endsWith(".cc") || path.endsWith(".cpp") ||
-                path.endsWith(".h") || path.endsWith(".hpp") ||
-                nativeLibrarySuffixes.any(path::endsWith)
-        }
+        val nativeLibrary = paths.any { path -> nativeLibrarySuffixes.any(path::endsWith) }
 
         if (python) technologies += "Python"
         if (node) technologies += "Node.js"
         if (java) technologies += "Java/Kotlin"
         if (rust) technologies += "Rust"
         if (go) technologies += "Go"
+        if (php) technologies += "PHP"
+        if (ruby) technologies += "Ruby"
+        if (perl) technologies += "Perl"
+        if (lua) technologies += "Lua"
+        if (shell) technologies += "Shell"
+        if (r) technologies += "R"
+        if (cCpp) technologies += "C/C++"
         if (wasm) technologies += "WebAssembly"
-        if (native) technologies += "Código nativo C/C++"
 
         val runtimeMissing =
             (python && !evidence.hasPythonRuntime) ||
@@ -120,14 +137,21 @@ object ToolCompatibilityClassifier {
             (java && !evidence.hasJavaRuntime) ||
             (rust && !evidence.hasRustRuntime) ||
             (go && !evidence.hasGoRuntime) ||
+            (php && !evidence.hasPhpRuntime) ||
+            (ruby && !evidence.hasRubyRuntime) ||
+            (perl && !evidence.hasPerlRuntime) ||
+            (lua && !evidence.hasLuaRuntime) ||
+            (shell && !evidence.hasShellRuntime) ||
+            (r && !evidence.hasRRuntime) ||
+            (cCpp && !evidence.hasCCompiler) ||
             (wasm && !evidence.hasWasmRuntime)
 
         if (runtimeMissing) {
-            reasons += "Se detectó un lenguaje cuyo motor o herramienta de compilación no está disponible en esta instalación."
+            reasons += "Se detectó una tecnología cuyo motor o herramienta de compilación no está disponible o no se ha verificado."
         }
-        if (native && !(python || node || java || rust || go || wasm)) {
+        if (nativeLibrary && cCpp && !evidence.hasCCompiler) {
             blockers += Blocker.UNKNOWN_BUILD_SYSTEM
-            reasons += "Incluye código nativo; necesita identificar compilador, NDK y ABI antes de preparar."
+            reasons += "Se incluyen bibliotecas nativas; hace falta comprobar ABI, NDK y toolchain."
         }
 
         val supportedAbiGroups = evidence.deviceAbis.mapNotNull(::abiGroup).toSet()
@@ -149,14 +173,22 @@ object ToolCompatibilityClassifier {
         }
 
         val hardBlockers = blockers - Blocker.UNKNOWN_BUILD_SYSTEM
-        val hasRunnableRuntime = (python && evidence.hasPythonRuntime) ||
+        val hasRunnableRuntime =
+            (python && evidence.hasPythonRuntime) ||
             (node && evidence.hasNodeRuntime) ||
             (java && evidence.hasJavaRuntime) ||
             (rust && evidence.hasRustRuntime) ||
             (go && evidence.hasGoRuntime) ||
+            (php && evidence.hasPhpRuntime) ||
+            (ruby && evidence.hasRubyRuntime) ||
+            (perl && evidence.hasPerlRuntime) ||
+            (lua && evidence.hasLuaRuntime) ||
+            (shell && evidence.hasShellRuntime) ||
+            (r && evidence.hasRRuntime) ||
+            (cCpp && evidence.hasCCompiler) ||
             (wasm && evidence.hasWasmRuntime)
-        val localCandidate = hardBlockers.isEmpty() && !runtimeMissing && hasRunnableRuntime
 
+        val localCandidate = hardBlockers.isEmpty() && !runtimeMissing && hasRunnableRuntime
         val route = when {
             hardBlockers.isNotEmpty() && evidence.hasRemoteBackend -> ExecutionRoute.REMOTE_COMPUTE
             hardBlockers.isNotEmpty() -> ExecutionRoute.DESKTOP_ONLY
