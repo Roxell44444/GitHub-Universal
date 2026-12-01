@@ -500,6 +500,7 @@ private fun RunScreen(
     var remoteMessage by remember { mutableStateOf<String?>(null) }
     var remoteEngines by remember { mutableStateOf(emptyList<String>()) }
     var remoteAllowNetwork by rememberSaveable { mutableStateOf(false) }
+    var remoteInstallDependencies by rememberSaveable { mutableStateOf(false) }
     var remoteConfirmation by remember { mutableStateOf(false) }
     var remoteJob by remember { mutableStateOf<RemoteAgentJob?>(null) }
     var remoteArtifacts by remember { mutableStateOf(emptyList<RemoteAgentArtifact>()) }
@@ -679,7 +680,8 @@ private fun RunScreen(
                     commitSha = selectedInspection.commitSha,
                     runtime = runtime,
                     entrypoint = file,
-                    allowNetwork = remoteAllowNetwork
+                    allowNetwork = remoteAllowNetwork,
+                    installDependencies = remoteInstallDependencies
                 )
                 remoteJob = job
                 remoteArtifacts = emptyList()
@@ -908,7 +910,10 @@ private fun RunScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Checkbox(
                                 checked = remoteAllowNetwork,
-                                onCheckedChange = { remoteAllowNetwork = it }
+                                onCheckedChange = {
+                                    remoteAllowNetwork = it
+                                    if (!it) remoteInstallDependencies = false
+                                }
                             )
                             Column(Modifier.weight(1f)) {
                                 Text("Permitir acceso a internet al proceso", fontWeight = FontWeight.SemiBold)
@@ -916,6 +921,21 @@ private fun RunScreen(
                                     "Desactivado por defecto. Al activarlo, el código dentro del contenedor podrá conectarse a la red.",
                                     color = MaterialTheme.colorScheme.error,
                                     style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Checkbox(
+                                checked = remoteInstallDependencies,
+                                enabled = remoteAllowNetwork,
+                                onCheckedChange = { remoteInstallDependencies = it }
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text("Preparar dependencias detectadas", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "Disponible por ahora para wheels Python, npm sin scripts de instalación y módulos Go. Requiere red autorizada; otros ecosistemas necesitarán preparación manual.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -1057,6 +1077,7 @@ private fun RunScreen(
                     Text("Commit: " + (inspection?.commitSha ?: "").take(12))
                     Text("Runtime: " + (remoteRuntime ?: "") + " · Archivo: " + (entrypoint ?: ""))
                     Text("Red: " + if (remoteAllowNetwork) "permitida" else "desactivada")
+                    Text("Instalar dependencias: " + if (remoteInstallDependencies) "sí" else "no")
                     Text("Límites iniciales: 5 minutos, 1 GB de RAM y 1 CPU.")
                     Text(
                         "El contenedor monta el código fuente en solo lectura, sin capacidades Linux y sin red salvo que la permitas. Aun así, ningún contenedor ofrece protección absoluta frente a todos los fallos del kernel o Docker.",
