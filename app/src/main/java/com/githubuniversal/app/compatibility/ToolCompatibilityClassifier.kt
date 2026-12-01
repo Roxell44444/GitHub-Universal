@@ -48,7 +48,7 @@ object ToolCompatibilityClassifier {
         val technologies = linkedSetOf<String>()
         val reasons = mutableListOf<String>()
 
-        fun hasSuffix(suffixes: Set<String>) = paths.any { p -> suffixes.any(p::endsWith) }
+        fun hasSuffix(suffixes: Set<String>) = paths.any { p -> suffixes.any { suffix -> p.endsWith(suffix) } }
         if (hasSuffix(windows)) { blockers += Blocker.WINDOWS_BINARY; reasons += "Incluye ejecutables o scripts específicos de Windows." }
         if (hasSuffix(mac)) { blockers += Blocker.MACOS_BINARY; reasons += "Incluye paquetes de macOS que Android no puede instalar." }
         if (hasSuffix(linuxDesktop)) { blockers += Blocker.LINUX_DESKTOP_BINARY; reasons += "Incluye paquetes de escritorio Linux; no son APK ni ejecutables Android." }
