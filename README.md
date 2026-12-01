@@ -20,14 +20,14 @@ Aplicación Android para descubrir proyectos públicos de GitHub, comprender sus
 Requisitos:
 - JDK 17.
 - Android SDK Platform 37 y Build Tools 37.0.0.
-- Gradle 9.8.2.
-- Android Studio reciente compatible con AGP 9.6.0.
+- Gradle 9.8.2 / AGP 9.5.0.
+- Android Studio reciente compatible con AGP 9.5.0.
 
 Comandos desde la raíz:
 
 ```bash
-gradle :app:testDebugUnitTest
-gradle :app:assembleDebug
+./gradlew :app:testDebugUnitTest
+./gradlew :app:assembleDebug
 ```
 
 El APK se genera en `app/build/outputs/apk/debug/app-debug.apk`.
