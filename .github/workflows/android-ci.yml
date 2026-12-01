@@ -21,6 +21,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Validate PC agent JavaScript and security tests
+        run: |
+          node --check pc-agent/src/agent.mjs
+          node --test pc-agent/test/*.test.mjs
+
       - name: Set up Java 17
         uses: actions/setup-java@v6
         with:
