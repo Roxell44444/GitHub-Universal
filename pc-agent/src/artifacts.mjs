@@ -5,6 +5,11 @@ import path from "node:path";
 export const MAX_ARTIFACT_FILES = 250;
 export const MAX_ARTIFACT_BYTES = 100 * 1024 * 1024;
 export const MAX_SOURCE_BYTES = 256 * 1024 * 1024;
+const GENERATED_DEPENDENCY_DIRS = new Set([
+  "node_modules", ".venv", "venv", "__pycache__", "vendor",
+  ".dart_tool", ".pub-cache", ".build", "target", "bin", "obj",
+  ".gradle", "build", ".swiftpm", ".pytest_cache"
+]);
 
 export function validateOutputPath(value) {
   if (typeof value !== "string") throw new Error("Output path must be a string");
@@ -32,7 +37,11 @@ function walkRegularFiles(root, callback) {
       let stat;
       try { stat = fs.lstatSync(fullPath); } catch { continue; }
       if (stat.isSymbolicLink()) continue;
-      if (stat.isDirectory()) stack.push({ directory: fullPath, relative });
+      if (stat.isDirectory()) {
+        if (!GENERATED_DEPENDENCY_DIRS.has(entry.name.toLowerCase())) {
+          stack.push({ directory: fullPath, relative });
+        }
+      }
       else if (stat.isFile()) callback(fullPath, relative, stat);
     }
   }

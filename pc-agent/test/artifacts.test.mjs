@@ -53,6 +53,20 @@ test("download resolution verifies manifest path and SHA-256", () => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+
+test("dependency caches and generated build folders are never published as artifacts", () => {
+  const root = tempDirectory();
+  const source = path.join(root, "source");
+  const output = path.join(root, "output");
+  fs.mkdirSync(source); fs.mkdirSync(output);
+  write(output, "node_modules/pkg/index.js", "dependency");
+  write(output, "target/debug/app", "binary");
+  write(output, "reports/result.csv", "actual output");
+  const collected = collectChangedArtifacts(source, output, hashSourceTree(source).hashes);
+  assert.deepEqual(collected.artifacts.map((item) => item.path), ["reports/result.csv"]);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
 test("truncates output after the configured file limit", () => {
   const root = tempDirectory();
   const source = path.join(root, "source");
