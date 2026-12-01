@@ -2,6 +2,8 @@ package com.githubuniversal.app
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,6 +51,10 @@ import com.githubuniversal.app.data.GitHubRepository
 import com.githubuniversal.app.data.RepositoryArchiveManager
 import com.githubuniversal.app.data.RepositoryInspection
 import com.githubuniversal.app.device.DeviceProbe
+import com.githubuniversal.app.engines.ExecutionEngineRegistry
+import com.githubuniversal.app.engines.TermuxBridge
+import com.githubuniversal.app.engines.TermuxCommandPlanner
+import com.githubuniversal.app.engines.TermuxCommandSpec
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -222,7 +229,7 @@ private fun GitHubUniversalApp() {
                     onAnalyze = ::analyzeSelected,
                     onPrepareFiles = ::prepareSelectedFiles
                 )
-                AppTab.RUN -> RunScreen()
+                AppTab.RUN -> RunScreen(repository = selected, inspection = inspection)
             }
         }
     }
@@ -462,19 +469,232 @@ private fun DeviceCard() {
 }
 
 @Composable
-private fun RunScreen() {
+private fun RunScreen(
+    repository: GitHubRepository?,
+    inspection: RepositoryInspection?
+) {
+    val context = LocalContext.current
+    var termuxStatus by remember { mutableStateOf(TermuxBridge.status(context)) }
+    var confirmation by remember { mutableStateOf<TermuxCommandSpec?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+
+    fun launchConfirmed(command: TermuxCommandSpec) {
+        termuxStatus = TermuxBridge.status(context)
+        if (!termuxStatus.installed) {
+            notice = "Termux no está instalado. Instálalo desde su fuente oficial y vuelve aquí."
+            return
+        }
+        if (!termuxStatus.runCommandPermissionGranted) {
+            (context as? ComponentActivity)?.requestPermissions(
+                arrayOf(TermuxBridge.RUN_COMMAND_PERMISSION),
+                7301
+            )
+            notice = "Concede a GitHub Universal el permiso «Ejecutar comandos en Termux» en los ajustes de Android y vuelve a pulsar el botón."
+            return
+        }
+        try {
+            TermuxBridge.launch(context, command)
+            notice = "Se envió la orden a Termux. Comprueba su terminal para ver el resultado; la app no da por hecho que el comando terminó correctamente."
+            termuxStatus = TermuxBridge.status(context)
+        } catch (exception: Exception) {
+            notice = exception.message ?: "No se pudo iniciar Termux."
+        }
+    }
+
+    val report = inspection?.report
+    val projectTechnology = inspection?.project?.technologies.orEmpty()
+    val primaryRuntime = when {
+        projectTechnology.any { it.equals("Python", true) } -> "Python"
+        projectTechnology.any { it.equals("Node.js", true) } -> "Node.js"
+        projectTechnology.any { it.equals("JVM", true) } -> "Java"
+        projectTechnology.any { it.equals("Go", true) } -> "Go"
+        projectTechnology.any { it.equals("Rust", true) } -> "Rust"
+        projectTechnology.any { it.equals("C/C++", true) } -> "C/C++"
+        else -> null
+    }
+    val entrypoint = inspection?.project?.entrypointCandidates?.firstOrNull { path ->
+        when {
+            path.endsWith(".py", true) -> projectTechnology.any { it.equals("Python", true) }
+            path.endsWith(".js", true) -> projectTechnology.any { it.equals("Node.js", true) }
+            path.endsWith(".go", true) -> projectTechnology.any { it.equals("Go", true) }
+            else -> false
+        }
+    }
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Centro de ejecución", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(
+            "Elige un motor según los requisitos reales de cada herramienta. La aplicación no intentará abrir un programa incompatible como si fuera nativo de Android.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Ejecución protegida en desarrollo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("La aplicación ya puede buscar y analizar proyectos. Todavía no ejecuta código arbitrario descargado de GitHub.")
-                Text("Antes de activar motores añadiremos aislamiento, límites de tiempo y recursos, revisión de dependencias y autorización explícita.")
-                Text("Estado: modo seguro de solo inspección", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                Text("Motores disponibles y próximos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                ExecutionEngineRegistry.catalog(termuxStatus).forEach { engine ->
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(engine.name, fontWeight = FontWeight.SemiBold)
+                        Text(engine.status, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                        Text(engine.details, style = MaterialTheme.typography.bodySmall)
+                    }
+                    HorizontalDivider()
+                }
             }
         }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Motor local ampliado: Termux", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    "Permite usar lenguajes, compiladores y utilidades Linux en el teléfono. Es opcional: requiere Termux instalado y una autorización especial.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    when {
+                        !termuxStatus.installed -> "Estado: Termux no detectado"
+                        !termuxStatus.runCommandPermissionGranted -> "Estado: falta conceder permiso"
+                        else -> "Estado: conexión disponible; falta comprobar la configuración interna de Termux"
+                    },
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                TextButton(
+                    onClick = {
+                        val intent = if (termuxStatus.installed) {
+                            context.packageManager.getLaunchIntentForPackage(TermuxBridge.PACKAGE_NAME)
+                        } else {
+                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/termux/termux-app"))
+                        }
+                        if (intent != null) context.startActivity(intent)
+                        else notice = "No se pudo abrir la página de Termux."
+                    }
+                ) {
+                    Text(if (termuxStatus.installed) "Abrir Termux" else "Instalar Termux desde la fuente oficial")
+                }
+                Text(
+                    "Configuración necesaria: en Termux crea o edita ~/.termux/termux.properties, añade allow-external-apps=true y ejecuta termux-reload-settings. Después, en Android concede a GitHub Universal el permiso «Ejecutar comandos en Termux».",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    "Importante: los comandos se ejecutan con los permisos disponibles para Termux. No concedas acceso root ni uses este puente con repositorios en los que no confíes.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+
+        if (repository == null || inspection == null) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Selecciona primero una herramienta", fontWeight = FontWeight.SemiBold)
+                    Text("Busca un repositorio en Explorar, abre Preparar y analiza su compatibilidad. Aquí aparecerán las acciones que sí correspondan a ese proyecto.")
+                }
+            }
+        } else {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(repository.fullName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Ruta recomendada: " + inspection.report.route, color = MaterialTheme.colorScheme.primary)
+                    Text("Versión: " + inspection.commitSha.take(12), style = MaterialTheme.typography.labelSmall)
+                    Text(
+                        "Tecnologías: " + inspection.project.technologies.ifEmpty { setOf("No identificadas") }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Button(
+                        onClick = {
+                            confirmation = TermuxCommandPlanner.prepareRepository(repository.fullName, inspection.commitSha)
+                        },
+                        enabled = termuxStatus.readyForCommands
+                    ) {
+                        Text("Preparar este proyecto en Termux")
+                    }
+                    if (primaryRuntime != null) {
+                        Button(
+                            onClick = {
+                                confirmation = TermuxCommandPlanner.installRuntime(primaryRuntime)
+                            },
+                            enabled = termuxStatus.readyForCommands
+                        ) {
+                            Text("Instalar motor " + primaryRuntime)
+                        }
+                    }
+                    if (entrypoint != null) {
+                        Button(
+                            onClick = {
+                                try {
+                                    confirmation = TermuxCommandPlanner.runEntrypoint(
+                                        repository.fullName,
+                                        inspection.commitSha,
+                                        entrypoint,
+                                        inspection.project.technologies
+                                    )
+                                } catch (exception: Exception) {
+                                    notice = exception.message
+                                }
+                            },
+                            enabled = termuxStatus.readyForCommands
+                        ) {
+                            Text("Ejecutar " + entrypoint)
+                        }
+                    } else {
+                        Text(
+                            "No se detectó una entrada Python, Node.js o Go inequívoca. Este proyecto necesitará un plan de inicio específico; no se inventará un comando.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+        }
+
+        if (notice != null) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp)) {
+                    Text(notice ?: "", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("Qué todavía necesita otros motores", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Windows/macOS y programas con interfaz gráfica necesitan un PC. CUDA necesita una GPU/controladores compatibles. Docker completo, módulos de kernel y aislamiento fuerte no se consiguen con PRoot en Android.")
+                Text("La siguiente capa será un agente para PC y un sandbox remoto con límites de CPU, RAM, red, tiempo y almacenamiento.", color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+
+    if (confirmation != null) {
+        val selectedCommand = confirmation!!
+        AlertDialog(
+            onDismissRequest = { confirmation = null },
+            title = { Text("Confirmar acción en Termux") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(selectedCommand.label, fontWeight = FontWeight.SemiBold)
+                    Text("Ejecutable: " + selectedCommand.executablePath, style = MaterialTheme.typography.bodySmall)
+                    Text("Argumentos: " + selectedCommand.arguments.joinToString(" "), style = MaterialTheme.typography.bodySmall)
+                    Text("Carpeta: " + selectedCommand.workingDirectory, style = MaterialTheme.typography.bodySmall)
+                    Text(selectedCommand.description, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "El código de terceros puede leer/escribir los archivos accesibles a Termux y usar su conexión de red. Solo continúa si confías en el repositorio.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmation = null
+                    launchConfirmed(selectedCommand)
+                }) { Text("Confirmar y abrir Termux") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmation = null }) { Text("Cancelar") }
+            }
+        )
     }
 }
