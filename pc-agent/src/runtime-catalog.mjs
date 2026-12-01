@@ -113,10 +113,14 @@ export function buildDockerArgs({
   if (typeof outputDirectory !== "string" || outputDirectory.length === 0) throw new Error("Missing output directory");
 
   const dollar = "$";
+  const quote = String.fromCharCode(34);
   const exportCommand =
-    "find /workspace -type f -exec sh -c 'for file do rel=" + dollar +
-    "{file#/workspace/}; target=\\"/output/" + dollar +
-    "rel\\"; mkdir -p \\"$(dirname \\"$target\\")\\"; cp -- \\"$file\\" \\"$target\\"; done' sh {} +";
+    "find /workspace -type f -exec sh -c 'for file do " +
+    "rel=" + dollar + "{file#/workspace/}; " +
+    "target=" + quote + "/output/" + dollar + "rel" + quote + "; " +
+    "mkdir -p " + quote + "$(dirname " + quote + dollar + "target" + quote + ")" + quote + "; " +
+    "cp -- " + quote + dollar + "file" + quote + " " + quote + dollar + "target" + quote + "; " +
+    "done' sh {} +";
   const wrapper = [
     "set -eu",
     "cp -R /source/. /workspace/",
