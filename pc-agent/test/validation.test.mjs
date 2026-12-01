@@ -123,6 +123,63 @@ test("WebAssembly uses a pinned Wasmtime runtime with fuel, memory and project-o
   assert.equal(watCommand[8], "src/tool.wat");
 });
 
+
+test("dependency installation requires explicit network opt-in", () => {
+  assert.throws(() => validateJobRequest({
+    repo:"owner/tool", sha, runtime:"python", entrypoint:"main.py",
+    installDependencies:true
+  }));
+  const approved = validateJobRequest({
+    repo:"owner/tool", sha, runtime:"python", entrypoint:"main.py",
+    installDependencies:true, allowNetwork:true
+  });
+  assert.equal(approved.installDependencies, true);
+  assert.equal(approved.allowNetwork, true);
+});
+
+test("Python installs wheels only and Node ignores install lifecycle scripts", () => {
+  const python = createRuntimeCommand(
+    "python", "main.py", [], ["requirements.txt"], { installDependencies:true }
+  );
+  assert.deepEqual(python.setupCommands[0], [
+    "python", "-m", "pip", "install", "--disable-pip-version-check",
+    "--only-binary=:all:", "--no-input", "-r", "requirements.txt"
+  ]);
+  const node = createRuntimeCommand(
+    "node", "main.js", [], ["package.json", "package-lock.json"], { installDependencies:true }
+  );
+  assert.deepEqual(node.setupCommands[0], [
+    "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"
+  ]);
+});
+
+test("Go dependencies are fetched through go mod without host-side execution", () => {
+  const go = createRuntimeCommand(
+    "go", "main.go", [], ["go.mod"], { installDependencies:true }
+  );
+  assert.deepEqual(go.setupCommands[0], ["go", "mod", "download"]);
+});
+
+test("dependency preparation is rejected when no reviewed adapter exists", () => {
+  assert.throws(() => createRuntimeCommand(
+    "rust", "src/main.rs", [], ["Cargo.toml"], { installDependencies:true }
+  ));
+});
+
+test("Docker wrapper runs fixed setup argv before the requested entrypoint", () => {
+  const args = buildDockerArgs({
+    containerName:"ghu-setup-test",
+    image:RUNTIMES.python.image,
+    sourceDirectory:"/tmp/ghu-source",
+    outputDirectory:"/tmp/ghu-output",
+    setupCommands:[["python","-m","pip","install","--only-binary=:all:","-r","requirements.txt"]],
+    command:["python","-u","main.py"]
+  });
+  const wrapper = args[args.indexOf("-c") + 1];
+  assert.ok(wrapper.includes("'--only-binary=:all:'"));
+  assert.ok(wrapper.indexOf("pip") < wrapper.indexOf('"$@"'));
+});
+
 test("the new runtime images remain in the approved allowlist", () => {
   for (const name of ["r", "julia", "dart", "swift", "dotnet", "wasm"]) {
     assert.ok(RUNTIMES[name].image.length > 0);

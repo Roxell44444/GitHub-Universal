@@ -28,7 +28,14 @@ export function validateJobRequest(input) {
   const memoryMiB = input.memoryMiB === undefined ? 1024 : input.memoryMiB;
   const cpus = input.cpus === undefined ? 1 : input.cpus;
   const allowNetwork = input.allowNetwork === undefined ? false : input.allowNetwork;
+  const installDependencies = input.installDependencies === undefined ? false : input.installDependencies;
 
+  if (typeof installDependencies !== "boolean") {
+    throw new Error("installDependencies must be a boolean");
+  }
+  if (installDependencies && !allowNetwork) {
+    throw new Error("installDependencies requires allowNetwork=true and explicit user consent");
+  }
   if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 10 || timeoutSeconds > 900) {
     throw new Error("timeoutSeconds must be an integer between 10 and 900");
   }
@@ -49,7 +56,8 @@ export function validateJobRequest(input) {
     timeoutSeconds,
     memoryMiB,
     cpus,
-    allowNetwork
+    allowNetwork,
+    installDependencies
   });
 }
 

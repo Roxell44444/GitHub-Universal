@@ -127,7 +127,14 @@ const EXTENSIONS = Object.freeze({
   wasm: [".wasm", ".wat"]
 });
 
-export function createRuntimeCommand(runtimeName, entrypoint, args, manifestNames = []) {
+export function createRuntimeCommand(
+  runtimeName,
+  entrypoint,
+  args,
+  manifestNames = [],
+  options = {}
+) {
+  const installDependencies = options.installDependencies === true;
   const runtime = RUNTIMES[runtimeName];
   if (!runtime) throw new Error("Runtime not supported: " + runtimeName);
   const lowerEntry = entrypoint.toLowerCase();
@@ -151,6 +158,7 @@ export function buildDockerArgs({
   sourceDirectory,
   outputDirectory,
   command,
+  setupCommands = [],
   memoryMiB = 1024,
   cpus = 1,
   allowNetwork = false
@@ -175,11 +183,20 @@ export function buildDockerArgs({
     "mkdir -p " + quote + "$(dirname " + quote + dollar + "target" + quote + ")" + quote + "; " +
     "cp -- " + quote + dollar + "file" + quote + " " + quote + dollar + "target" + quote + "; " +
     "done' sh {} +";
+  if (!Array.isArray(setupCommands) || setupCommands.some((argv) =>
+    !Array.isArray(argv) || argv.length === 0 ||
+    argv.some((part) => typeof part !== "string" || part.length > 4096 || part.includes("\0"))
+  )) {
+    throw new Error("Invalid dependency preparation command");
+  }
+  const shellQuote = (value) => "'" + value.replaceAll("'", "'\\''") + "'";
+  const setupLines = setupCommands.map((argv) => argv.map(shellQuote).join(" "));
   const wrapper = [
     "set -eu",
     "cp -R /source/. /workspace/",
     "chmod -R u+rwX /workspace",
     "cd /workspace",
+    ...setupLines,
     "set +e",
     '"$@"',
     "status=$?",

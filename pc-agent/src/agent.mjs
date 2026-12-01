@@ -370,11 +370,24 @@ class JobManager {
         cwd: sourceDirectory, env, timeoutMs: 15_000
       })).stdout.split(/\r?\n/).filter(Boolean);
       const manifestNames = [];
-      if (fs.existsSync(path.join(sourceDirectory, "Cargo.toml"))) manifestNames.push("Cargo.toml");
+      const rootManifests = [
+        "requirements.txt", "pyproject.toml", "package.json", "package-lock.json",
+        "npm-shrinkwrap.json", "go.mod", "Cargo.toml", "composer.json", "Gemfile",
+        "pubspec.yaml", "Package.swift", "Project.toml", "renv.lock", "pom.xml"
+      ];
+      for (const name of rootManifests) {
+        if (fs.existsSync(path.join(sourceDirectory, name))) manifestNames.push(name);
+      }
       if (trackedPaths.some((entry) => entry.toLowerCase().endsWith(".csproj"))) {
         manifestNames.push(".csproj");
       }
-      const runtime = createRuntimeCommand(request.runtime, request.entrypoint, request.args, manifestNames);
+      const runtime = createRuntimeCommand(
+        request.runtime,
+        request.entrypoint,
+        request.args,
+        manifestNames,
+        { installDependencies: request.installDependencies }
+      );
       await this.ensureImage(runtime.image, job);
       if (job.cancelled) return;
 
@@ -386,6 +399,7 @@ class JobManager {
         sourceDirectory,
         outputDirectory,
         command: runtime.command,
+        setupCommands: runtime.setupCommands,
         memoryMiB: request.memoryMiB,
         cpus: request.cpus,
         allowNetwork: request.allowNetwork
