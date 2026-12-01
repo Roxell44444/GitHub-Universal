@@ -1,6 +1,5 @@
 package com.githubuniversal.app
 
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -47,6 +46,7 @@ import com.githubuniversal.app.data.FavoriteStore
 import com.githubuniversal.app.data.GitHubApi
 import com.githubuniversal.app.data.GitHubRepository
 import com.githubuniversal.app.data.RepositoryInspection
+import com.githubuniversal.app.device.DeviceProbe
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -129,7 +129,7 @@ private fun GitHubUniversalApp() {
             analyzing = true
             error = null
             try {
-                inspection = GitHubApi.inspectRepository(repository, Build.SUPPORTED_ABIS.toSet())
+                inspection = GitHubApi.inspectRepository(repository, DeviceProbe.inspect(context).abis.toSet())
             } catch (exception: Exception) {
                 error = exception.message ?: "No se pudo analizar este repositorio."
             } finally {
@@ -401,11 +401,18 @@ private fun PrepareScreen(
 
 @Composable
 private fun DeviceCard() {
+    val context = LocalContext.current
+    val device = remember(context) { DeviceProbe.inspect(context) }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Este dispositivo", fontWeight = FontWeight.SemiBold)
-            Text(Build.MODEL)
-            Text("Android " + Build.VERSION.SDK_INT + "  ·  " + Build.SUPPORTED_ABIS.take(2).joinToString(", "))
+            Text(device.manufacturer + " " + device.model)
+            Text("Android " + device.androidRelease + " · API " + device.androidApi)
+            Text(device.abis.take(3).joinToString(", ").ifBlank { "ABI no disponible" })
+            Text(device.processorCount.toString() + " núcleos · RAM " +
+                DeviceProbe.formatGb(device.availableRamGb) + " libres / " +
+                DeviceProbe.formatGb(device.totalRamGb))
+            Text("Almacenamiento libre: " + DeviceProbe.formatGb(device.availableStorageGb))
             Text("La disponibilidad de cada motor se verificará antes de instalarlo.", style = MaterialTheme.typography.bodySmall)
         }
     }
