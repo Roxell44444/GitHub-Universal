@@ -47,4 +47,43 @@ class ToolCompatibilityClassifierTest {
         assertTrue(Blocker.MACOS_BINARY in mac.blockers)
         assertTrue(Blocker.LINUX_DESKTOP_BINARY in linux.blockers)
     }
+    @Test fun recognizesRustButRequiresItsRuntime() {
+        val missing = ToolCompatibilityClassifier.assess(
+            ToolEvidence(paths=setOf("Cargo.toml", "src/main.rs"))
+        )
+        assertEquals(ExecutionRoute.MANUAL_REVIEW, missing.route)
+        assertTrue("Rust" in missing.detectedTechnologies)
+
+        val available = ToolCompatibilityClassifier.assess(
+            ToolEvidence(paths=setOf("Cargo.toml", "src/main.rs"), hasRustRuntime=true)
+        )
+        assertEquals(ExecutionRoute.LOCAL_ANDROID, available.route)
+    }
+
+    @Test fun recognizesWebAssemblyAndDoesNotAssumeRuntimeExists() {
+        val missing = ToolCompatibilityClassifier.assess(ToolEvidence(paths=setOf("module.wasm")))
+        assertEquals(ExecutionRoute.MANUAL_REVIEW, missing.route)
+        assertTrue("WebAssembly" in missing.detectedTechnologies)
+    }
+
+    @Test fun flagsNativeLibrariesForAnUnsupportedDeviceAbi() {
+        val result = ToolCompatibilityClassifier.assess(
+            ToolEvidence(
+                paths=setOf("libs/x86_64/libengine.so"),
+                declaredLanguage="C++",
+                deviceAbis=setOf("arm64-v8a")
+            )
+        )
+        assertTrue(Blocker.UNSUPPORTED_NATIVE_ABI in result.blockers)
+        assertEquals(ExecutionRoute.DESKTOP_ONLY, result.route)
+    }
+
+    @Test fun unknownRepositoryIsManualReviewNotDesktopOnly() {
+        val result = ToolCompatibilityClassifier.assess(
+            ToolEvidence(paths=setOf("README.md", "LICENSE"))
+        )
+        assertTrue(Blocker.UNKNOWN_BUILD_SYSTEM in result.blockers)
+        assertEquals(ExecutionRoute.MANUAL_REVIEW, result.route)
+    }
+
 }
