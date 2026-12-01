@@ -1,43 +1,36 @@
-# GitHub Universal
+# GitHub Universal — Android 0.5.1
 
-Aplicación Android para descubrir, analizar, preparar y ejecutar herramientas de GitHub desde una interfaz sencilla, sin que el usuario tenga que escribir comandos.
+Aplicación Android para descubrir, preparar y ejecutar la mayor cantidad práctica de herramientas de GitHub desde una interfaz sencilla. El objetivo es que el usuario seleccione una herramienta y use botones, sin escribir comandos.
 
-## Experiencia que estamos construyendo
-- Buscar una herramienta por nombre o pegar su enlace de GitHub.
-- Leer su descripción, requisitos y archivos de instalación.
-- Recibir un diagnóstico entendible y una ruta de preparación automática.
-- Instalar y abrir herramientas desde botones, no desde una terminal.
-- Elegir ejecución local Android/Linux o remota cuando sea necesario.
-- Mantener los detalles técnicos en segundo plano y mostrar controles avanzados solo a quien los necesite.
+## Ya desarrollado en el código fuente de la entrega 0.5.1
+
+- App Android en Kotlin y Jetpack Compose: inicio, exploración, guardadas y ejecución.
+- Búsqueda de repositorios públicos, ficha, README, árbol de archivos y favoritos.
+- Plan de preparación y diagnóstico del dispositivo: Android, ABI, núcleos, RAM y almacenamiento.
+- Clasificación preliminar de herramientas exclusivas de Windows/macOS/Linux de escritorio, dependencias CUDA/GPU, Docker, privilegios y runtimes ausentes.
+- Descarga de ZIP GitHub a almacenamiento privado, con protección contra ZIP Slip y límites de tamaño/archivos.
+- Primer motor local real: Python 3.11 integrado con Chaquopy 17.2.0, para ABI ARMv7, ARM64, x86 y x86_64.
+- Selector de script Python, revisión de requirements.txt, aviso de manifiestos no interpretados, consentimiento antes de ejecutar, salida limitada, botón de detener y límite de 10 minutos.
+- Biblioteca inicial: requests 2.34.2.
+
+## Límites actuales
+
+- La ejecución Python ocurre en un proceso Android separado, pero **no es una sandbox fuerte**: comparte UID, permisos e Internet con la aplicación.
+- No se instala pip de forma dinámica. Los paquetes no incluidos o las dependencias no verificadas pueden impedir la ejecución.
+- Node.js, Java/JVM, compiladores, Linux de usuario general y ejecución remota Windows/Linux/GPU aún no están integrados.
+- Un .exe de Windows, un .dmg/macOS, un paquete Linux de escritorio o una herramienta que necesita CUDA/controladores del kernel no se puede ejecutar directamente en Android. La app debe informar el motivo y ofrecer una ruta remota compatible cuando exista.
+- El análisis preliminar no certifica la seguridad del código de terceros.
+
+## Compilación y estado de entrega
+
+La iteración 0.5.1 está empaquetada como código fuente, pero aún no se ha validado una compilación Android completa ni se ha generado un APK. Se necesita ejecutar Gradle/Chaquopy en Android Studio o CI con Android SDK y confirmar las pruebas en un dispositivo.
+
+**Importante:** el repositorio remoto todavía no contiene todos los archivos del proyecto Android de esta iteración. No considerar que GitHub Actions haya compilado la entrega 0.5.1 hasta sincronizar el proyecto completo y obtener un workflow verde.
 
 ## Principios
-- Interfaz moderna, intuitiva y accesible para personas sin conocimientos técnicos.
-- Prioridad a soluciones gratuitas y de código abierto.
-- Confirmación clara antes de instalar o ejecutar código de terceros.
-- No ejecutar comandos del README automáticamente.
-- Proteger credenciales y limitar permisos, recursos y acceso a archivos.
 
-## Estado actual
-- Exploración de repositorios públicos de GitHub.
-- Favoritos y biblioteca local.
-- Análisis preliminar de compatibilidad de repositorios y subcarpetas.
-- Planificador de instalación en lenguaje sencillo para Python/Node, Java, Android, Docker, GPU/CUDA y proyectos no identificados.
-- El planificador todavía es orientativo: no instala ni ejecuta herramientas.
-- Los motores reales de instalación/ejecución local y remota están en desarrollo.
-
-## Alcance y compatibilidad
-El objetivo es admitir el mayor número posible de herramientas públicas, pero no existe una forma de ejecutar literalmente cualquier repositorio en cualquier Android. Algunos proyectos requieren Windows, macOS, controladores especiales, GPU, hardware externo, licencias, servicios privados o infraestructura remota. La aplicación debe detectar estos casos, explicar la limitación y proponer la alternativa más sencilla disponible.
-
-## Tecnología prevista
-- Kotlin y Jetpack Compose
-- GitHub REST API
-- Base local para biblioteca y estado de instalación
-- Motor Linux local adaptado a Android
-- Adaptadores de ejecución remota con cuotas y límites transparentes
-- GitHub Actions para pruebas y generación del APK
-
-## Compilación y pruebas
-El proyecto Android completo y el flujo de GitHub Actions deben estar presentes en el repositorio antes de considerar reproducible la compilación. No se debe considerar listo para producción hasta completar pruebas en GitHub Actions y dispositivos Android reales.
-
-## Seguridad
-El análisis automático no garantiza detectar todo el código malicioso. Las herramientas desconocidas deben inspeccionarse, instalarse con permisos mínimos y ejecutarse aisladas cuando sea posible. La app debe mostrar qué hará y pedir confirmación antes de cualquier acción con efectos.
+- Interfaz intuitiva, sin exigir escribir código ni comandos.
+- Prioridad a motores gratuitos y de código abierto.
+- No ejecutar scripts descargados automáticamente.
+- Confirmación antes de ejecutar código de terceros.
+- Explicar con claridad requisitos, incompatibilidades, cuotas y costes si se añade ejecución remota.
