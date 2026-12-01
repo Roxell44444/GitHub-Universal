@@ -89,6 +89,20 @@ export const RUNTIMES = Object.freeze({
     command(entrypoint, args) {
       return ["dotnet", "run", "--project", entrypoint, "--no-launch-profile", "--", ...args];
     }
+  },
+  wasm: {
+    label: "WebAssembly / WASI",
+    image: "github-universal/wasmtime:51.0.0",
+    command(entrypoint, args) {
+      return [
+        "run",
+        "-W", "fuel=500000000",
+        "-W", "max-memory-size=536870912",
+        "--dir", "/workspace",
+        entrypoint,
+        ...args
+      ];
+    }
   }
 });
 
@@ -108,7 +122,8 @@ const EXTENSIONS = Object.freeze({
   julia: [".jl"],
   dart: [".dart"],
   swift: [".swift"],
-  dotnet: [".csproj"]
+  dotnet: [".csproj"],
+  wasm: [".wasm", ".wat"]
 });
 
 export function createRuntimeCommand(runtimeName, entrypoint, args, manifestNames = []) {

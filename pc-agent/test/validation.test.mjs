@@ -105,8 +105,23 @@ test(".NET runner requires a project file and never guesses a loose C-sharp entr
   ]);
 });
 
+
+test("WebAssembly uses a pinned Wasmtime runtime with fuel, memory and project-only filesystem", () => {
+  const command = createRuntimeCommand("wasm", "bin/tool.wasm", ["--help"]);
+  assert.equal(command.image, "github-universal/wasmtime:51.0.0");
+  assert.deepEqual(command.command, [
+    "run",
+    "-W", "fuel=500000000",
+    "-W", "max-memory-size=536870912",
+    "--dir", "/workspace",
+    "bin/tool.wasm",
+    "--help"
+  ]);
+  assert.equal(createRuntimeCommand("wasm", "src/tool.wat", []).command[7], "src/tool.wat");
+});
+
 test("the new runtime images remain in the approved allowlist", () => {
-  for (const name of ["r", "julia", "dart", "swift", "dotnet"]) {
+  for (const name of ["r", "julia", "dart", "swift", "dotnet", "wasm"]) {
     assert.ok(RUNTIMES[name].image.length > 0);
   }
 });

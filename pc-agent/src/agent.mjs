@@ -487,7 +487,15 @@ class JobManager {
     });
     if (check.status === 0) return;
     job.status = "preparing";
-    await runLimited("docker", ["pull", image], { timeoutMs: 300_000, maxChars: 24 * 1024 });
+    if (image.startsWith("github-universal/wasmtime:")) {
+      const agentDirectory = path.dirname(fileURLToPath(import.meta.url));
+      const dockerfile = path.join(agentDirectory, "..", "docker", "wasmtime.Dockerfile");
+      await runLimited("docker", [
+        "build", "--pull", "--file", dockerfile, "--tag", image, path.dirname(dockerfile)
+      ], { timeoutMs: 600_000, maxChars: 24 * 1024 });
+    } else {
+      await runLimited("docker", ["pull", image], { timeoutMs: 300_000, maxChars: 24 * 1024 });
+    }
   }
 }
 
