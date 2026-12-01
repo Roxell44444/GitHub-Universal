@@ -33,13 +33,13 @@ object ToolProjectAnalyzer {
     )
 
     fun analyze(paths: Set<String>, fileContents: Map<String, String> = emptyMap()): ProjectAnalysis {
-        val normalized = paths.map { it.replace('\\\\', '/').lowercase().trimStart('/') }
+        val normalized = paths.map { it.replace('\\', '/').lowercase().trimStart('/') }
         val baseNames = normalized.map { it.substringAfterLast('/') }.toSet()
         val manifests = baseNames.intersect(manifestNames)
         val locks = baseNames.intersect(lockNames)
         val entries = normalized.filter { path -> entryNames.any { path.substringAfterLast('/') == it } }.sorted()
-        val text = fileContents.entries.joinToString("\\n") { (path, body) ->
-            path.lowercase() + "\\n" + body.lowercase()
+        val text = fileContents.entries.joinToString("\n") { (path, body) ->
+            path.lowercase() + "\n" + body.lowercase()
         }
         val technologies = linkedSetOf<String>()
         if (manifests.any { it in setOf("requirements.txt", "pyproject.toml", "setup.py", "pipfile") } || entries.any { it.endsWith(".py") }) technologies += "Python"
@@ -50,12 +50,12 @@ object ToolProjectAnalyzer {
         if ("dockerfile" in manifests) technologies += "Docker/OCI"
 
         val risks = linkedSetOf<ProjectRisk>()
-        if (Regex("""(?i)(preinstall|postinstall|prepare)\\s*["']?\\s*:""").containsMatchIn(text)) risks += ProjectRisk.INSTALL_HOOKS
-        if (Regex("""(?i)(curl|wget)\\b[^\\n|]*\\|\\s*(sh|bash)""").containsMatchIn(text)) risks += ProjectRisk.SHELL_PIPE_DOWNLOAD
-        if (Regex("""(?i)\\b(sudo|doas|su -c|privileged:\\s*true)\\b""").containsMatchIn(text)) risks += ProjectRisk.PRIVILEGE_ESCALATION
-        if (Regex("""(?i)(ghp_[a-z0-9]{20,}|github_pat_[a-z0-9_]{20,}|-----begin (rsa |ec )?private key-----|api[_-]?key\\s*[:=]\\s*["'][^"']{12,})""").containsMatchIn(text)) risks += ProjectRisk.SECRET_MATERIAL
-        if (Regex("""(?i)(\\.c|\\.cc|\\.cpp|\\.h|\\.rs|\\.go)""").containsMatchIn(normalized.joinToString(" "))) risks += ProjectRisk.NATIVE_BUILD
-        if (Regex("""(?i)(install\\.sh|bootstrap\\.sh|setup\\.sh)""").containsMatchIn(normalized.joinToString(" "))) risks += ProjectRisk.NETWORK_BOOTSTRAP
+        if (Regex("""(?i)(preinstall|postinstall|prepare)\s*["']?\s*:""").containsMatchIn(text)) risks += ProjectRisk.INSTALL_HOOKS
+        if (Regex("""(?i)(curl|wget)\b[^\n|]*\|\s*(sh|bash)""").containsMatchIn(text)) risks += ProjectRisk.SHELL_PIPE_DOWNLOAD
+        if (Regex("""(?i)\b(sudo|doas|su -c|privileged:\s*true)\b""").containsMatchIn(text)) risks += ProjectRisk.PRIVILEGE_ESCALATION
+        if (Regex("""(?i)(ghp_[a-z0-9]{20,}|github_pat_[a-z0-9_]{20,}|-----begin (rsa |ec )?private key-----|api[_-]?key\s*[:=]\s*["'][^"']{12,})""").containsMatchIn(text)) risks += ProjectRisk.SECRET_MATERIAL
+        if (Regex("""(?i)(\.c|\.cc|\.cpp|\.h|\.rs|\.go)""").containsMatchIn(normalized.joinToString(" "))) risks += ProjectRisk.NATIVE_BUILD
+        if (Regex("""(?i)(install\.sh|bootstrap\.sh|setup\.sh)""").containsMatchIn(normalized.joinToString(" "))) risks += ProjectRisk.NETWORK_BOOTSTRAP
 
         val summary = mutableListOf<String>()
         if (manifests.isNotEmpty()) summary += "Se detectaron manifiestos: " + manifests.sorted().joinToString(", ")
