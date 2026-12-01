@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.githubuniversal.app.analysis.InstallationPlanner
 import com.githubuniversal.app.data.FavoriteStore
 import com.githubuniversal.app.data.GitHubApi
@@ -55,6 +57,11 @@ import com.githubuniversal.app.engines.ExecutionEngineRegistry
 import com.githubuniversal.app.engines.TermuxBridge
 import com.githubuniversal.app.engines.TermuxCommandPlanner
 import com.githubuniversal.app.engines.TermuxCommandSpec
+import com.githubuniversal.app.engines.RemoteAgentClient
+import com.githubuniversal.app.engines.RemoteAgentConfig
+import com.githubuniversal.app.engines.RemoteAgentConfigValidator
+import com.githubuniversal.app.engines.RemoteAgentStore
+import com.githubuniversal.app.engines.RemoteAgentJob
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -474,9 +481,24 @@ private fun RunScreen(
     inspection: RepositoryInspection?
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val initialRemoteConfig = remember(context) { RemoteAgentStore.load(context) }
+
     var termuxStatus by remember { mutableStateOf(TermuxBridge.status(context)) }
     var confirmation by remember { mutableStateOf<TermuxCommandSpec?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
+
+    var remoteEndpoint by rememberSaveable { mutableStateOf(initialRemoteConfig?.endpoint.orEmpty()) }
+    var remoteFingerprint by rememberSaveable { mutableStateOf(initialRemoteConfig?.certificateFingerprint.orEmpty()) }
+    var remoteToken by remember { mutableStateOf(initialRemoteConfig?.token.orEmpty()) }
+    var remoteConfig by remember { mutableStateOf<RemoteAgentConfig?>(initialRemoteConfig) }
+    var remoteConnected by remember { mutableStateOf(false) }
+    var remoteBusy by remember { mutableStateOf(false) }
+    var remoteMessage by remember { mutableStateOf<String?>(null) }
+    var remoteEngines by remember { mutableStateOf(emptyList<String>()) }
+    var remoteAllowNetwork by rememberSaveable { mutableStateOf(false) }
+    var remoteConfirmation by remember { mutableStateOf(false) }
+    var remoteJob by remember { mutableStateOf<RemoteAgentJob?>(null) }
 
     fun launchConfirmed(command: TermuxCommandSpec) {
         termuxStatus = TermuxBridge.status(context)
@@ -501,7 +523,33 @@ private fun RunScreen(
         }
     }
 
-    val report = inspection?.report
+    fun saveAndTestRemoteAgent() {
+        scope.launch {
+            remoteBusy = true
+            remoteMessage = null
+            try {
+                val config = RemoteAgentConfigValidator.create(
+                    remoteEndpoint, remoteFingerprint, remoteToken
+                )
+                RemoteAgentStore.save(context, config)
+                val health = RemoteAgentClient.health(config)
+                check(health.ok) { "El agente del PC no respondió correctamente." }
+                remoteEngines = RemoteAgentClient.engines(config)
+                remoteConfig = config
+                remoteConnected = true
+                remoteEndpoint = config.endpoint
+                remoteFingerprint = config.certificateFingerprint
+                remoteMessage = "Conectado a " + health.name + " " + health.version
+            } catch (exception: Exception) {
+                remoteConnected = false
+                remoteConfig = null
+                remoteMessage = exception.message ?: "No se pudo conectar con el PC."
+            } finally {
+                remoteBusy = false
+            }
+        }
+    }
+
     val projectTechnology = inspection?.project?.technologies.orEmpty()
     val primaryRuntime = when {
         projectTechnology.any { it.equals("Python", true) } -> "Python"
@@ -520,7 +568,7 @@ private fun RunScreen(
     val entrypoint = inspection?.project?.entrypointCandidates?.firstOrNull { path ->
         when {
             path.endsWith(".py", true) -> projectTechnology.any { it.equals("Python", true) }
-            path.endsWith(".js", true) -> projectTechnology.any { it.equals("Node.js", true) }
+            path.endsWith(".js", true) || path.endsWith(".mjs", true) -> projectTechnology.any { it.equals("Node.js", true) }
             path.endsWith(".go", true) -> projectTechnology.any { it.equals("Go", true) }
             path.endsWith(".php", true) -> projectTechnology.any { it.equals("PHP", true) }
             path.endsWith(".rb", true) -> projectTechnology.any { it.equals("Ruby", true) }
@@ -528,7 +576,73 @@ private fun RunScreen(
             path.endsWith(".lua", true) -> projectTechnology.any { it.equals("Lua", true) }
             path.endsWith(".sh", true) || path.endsWith(".bash", true) -> projectTechnology.any { it.equals("Shell", true) }
             path.endsWith(".rs", true) -> projectTechnology.any { it.equals("Rust", true) }
+            path.endsWith(".cpp", true) || path.endsWith(".cc", true) || path.endsWith(".c", true) ->
+                projectTechnology.any { it.equals("C/C++", true) }
+            path.endsWith(".java", true) -> projectTechnology.any { it.equals("JVM", true) }
             else -> false
+        }
+    }
+    val remoteRuntime = when {
+        entrypoint == null -> null
+        entrypoint.endsWith(".py", true) -> "python"
+        entrypoint.endsWith(".js", true) || entrypoint.endsWith(".mjs", true) -> "node"
+        entrypoint.endsWith(".go", true) -> "go"
+        entrypoint.endsWith(".php", true) -> "php"
+        entrypoint.endsWith(".rb", true) -> "ruby"
+        entrypoint.endsWith(".pl", true) -> "perl"
+        entrypoint.endsWith(".lua", true) -> "lua"
+        entrypoint.endsWith(".sh", true) || entrypoint.endsWith(".bash", true) -> "shell"
+        entrypoint.endsWith(".rs", true) -> "rust"
+        entrypoint.endsWith(".cpp", true) || entrypoint.endsWith(".cc", true) || entrypoint.endsWith(".c", true) -> "cpp"
+        entrypoint.endsWith(".java", true) -> "java"
+        else -> null
+    }
+
+    fun submitRemoteJob() {
+        val config = remoteConfig ?: return
+        val selectedRepository = repository ?: return
+        val selectedInspection = inspection ?: return
+        val runtime = remoteRuntime ?: return
+        val file = entrypoint ?: return
+        scope.launch {
+            remoteBusy = true
+            remoteMessage = null
+            try {
+                val job = RemoteAgentClient.submitJob(
+                    config = config,
+                    repo = selectedRepository.fullName,
+                    commitSha = selectedInspection.commitSha,
+                    runtime = runtime,
+                    entrypoint = file,
+                    allowNetwork = remoteAllowNetwork
+                )
+                remoteJob = job
+                remoteMessage = "Trabajo enviado al PC. Estado: " + job.status
+            } catch (exception: Exception) {
+                remoteMessage = exception.message ?: "No se pudo enviar el trabajo al PC."
+            } finally {
+                remoteBusy = false
+            }
+        }
+    }
+
+    fun refreshRemoteJob(cancel: Boolean = false) {
+        val config = remoteConfig ?: return
+        val currentJob = remoteJob ?: return
+        scope.launch {
+            remoteBusy = true
+            try {
+                remoteJob = if (cancel) {
+                    RemoteAgentClient.cancelJob(config, currentJob.id)
+                } else {
+                    RemoteAgentClient.getJob(config, currentJob.id)
+                }
+                remoteMessage = "Estado remoto: " + (remoteJob?.status ?: "desconocido")
+            } catch (exception: Exception) {
+                remoteMessage = exception.message ?: "No se pudo actualizar el trabajo remoto."
+            } finally {
+                remoteBusy = false
+            }
         }
     }
 
@@ -538,14 +652,14 @@ private fun RunScreen(
     ) {
         Text("Centro de ejecución", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text(
-            "Elige un motor según los requisitos reales de cada herramienta. La aplicación no intentará abrir un programa incompatible como si fuera nativo de Android.",
+            "Selecciona el motor adecuado. El teléfono ejecuta herramientas compatibles localmente; un PC propio cubre más lenguajes, compilaciones y tareas pesadas.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Motores disponibles y próximos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Motores locales y externos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 ExecutionEngineRegistry.catalog(termuxStatus).forEach { engine ->
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(engine.name, fontWeight = FontWeight.SemiBold)
@@ -554,6 +668,10 @@ private fun RunScreen(
                     }
                     HorizontalDivider()
                 }
+                Text(
+                    "El agente de PC es autoalojado: el ordenador propio realiza el trabajo. No requiere contratar un servidor.",
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
         }
 
@@ -587,11 +705,61 @@ private fun RunScreen(
                     Text(if (termuxStatus.installed) "Abrir Termux" else "Instalar Termux desde la fuente oficial")
                 }
                 Text(
-                    "Configuración necesaria: en Termux crea o edita ~/.termux/termux.properties, añade allow-external-apps=true y ejecuta termux-reload-settings. Después, en Android concede a GitHub Universal el permiso «Ejecutar comandos en Termux».",
+                    "Configuración: en Termux añade allow-external-apps=true a ~/.termux/termux.properties y ejecuta termux-reload-settings. Después concede a GitHub Universal el permiso «Ejecutar comandos en Termux».",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    "Importante: los comandos se ejecutan con los permisos disponibles para Termux. No concedas acceso root ni uses este puente con repositorios en los que no confíes.",
+                    "Los comandos usan los permisos disponibles para Termux. No concedas acceso root ni lo uses con repositorios en los que no confíes.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Conectar un PC propio", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    "Instala el agente gratuito que está en la carpeta pc-agent del repositorio GitHub Universal. En el PC ejecuta npm start; aparecerán la dirección HTTPS, la huella SHA-256 y el token de emparejamiento.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedTextField(
+                    value = remoteEndpoint,
+                    onValueChange = { remoteEndpoint = it; remoteConnected = false },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Dirección HTTPS del PC") },
+                    placeholder = { Text("https://192.168.1.20:47831") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = remoteFingerprint,
+                    onValueChange = { remoteFingerprint = it; remoteConnected = false },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Huella SHA-256 del certificado") },
+                    placeholder = { Text("64 caracteres hexadecimales") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = remoteToken,
+                    onValueChange = { remoteToken = it; remoteConnected = false },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Token de emparejamiento") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true
+                )
+                Button(onClick = ::saveAndTestRemoteAgent, enabled = !remoteBusy) {
+                    Text(if (remoteBusy) "Conectando…" else "Guardar y probar conexión")
+                }
+                if (remoteConnected) {
+                    Text("PC conectado", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                    Text(remoteEngines.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                }
+                if (remoteMessage != null) {
+                    Text(remoteMessage ?: "", style = MaterialTheme.typography.bodySmall,
+                        color = if (remoteConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                }
+                Text(
+                    "Usa solo una LAN o VPN privada. No abras ni reenvíes el puerto del agente a internet. La huella del certificado se comprueba antes de enviar el token.",
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -602,7 +770,7 @@ private fun RunScreen(
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Selecciona primero una herramienta", fontWeight = FontWeight.SemiBold)
-                    Text("Busca un repositorio en Explorar, abre Preparar y analiza su compatibilidad. Aquí aparecerán las acciones que sí correspondan a ese proyecto.")
+                    Text("Busca un repositorio en Explorar, abre Preparar y analiza su compatibilidad. Aquí aparecerán los motores adecuados.")
                 }
             }
         } else {
@@ -610,7 +778,7 @@ private fun RunScreen(
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(repository.fullName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text("Ruta recomendada: " + inspection.report.route, color = MaterialTheme.colorScheme.primary)
-                    Text("Versión: " + inspection.commitSha.take(12), style = MaterialTheme.typography.labelSmall)
+                    Text("Versión inspeccionada: " + inspection.commitSha.take(12), style = MaterialTheme.typography.labelSmall)
                     Text(
                         "Tecnologías: " + inspection.project.technologies.ifEmpty { setOf("No identificadas") }.joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall
@@ -626,7 +794,11 @@ private fun RunScreen(
                     if (primaryRuntime != null && primaryRuntime != "Shell") {
                         Button(
                             onClick = {
-                                confirmation = TermuxCommandPlanner.installRuntime(primaryRuntime)
+                                try {
+                                    confirmation = TermuxCommandPlanner.installRuntime(primaryRuntime)
+                                } catch (exception: Exception) {
+                                    notice = exception.message
+                                }
                             },
                             enabled = termuxStatus.readyForCommands
                         ) {
@@ -641,7 +813,8 @@ private fun RunScreen(
                                         repository.fullName,
                                         inspection.commitSha,
                                         entrypoint,
-                                        inspection.project.technologies
+                                        inspection.project.technologies,
+                                        inspection.paths
                                     )
                                 } catch (exception: Exception) {
                                     notice = exception.message
@@ -649,11 +822,68 @@ private fun RunScreen(
                             },
                             enabled = termuxStatus.readyForCommands
                         ) {
-                            Text("Ejecutar " + entrypoint)
+                            Text("Ejecutar " + entrypoint + " en Termux")
                         }
                     } else {
                         Text(
-                            "No se detectó una entrada Python, Node.js o Go inequívoca. Este proyecto necesitará un plan de inicio específico; no se inventará un comando.",
+                            "No hay un punto de inicio local inequívoco. Se necesita revisar el sistema de compilación o un adaptador específico.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+
+                    if (remoteConnected && remoteRuntime != null && entrypoint != null) {
+                        HorizontalDivider()
+                        Text("Ejecución en el PC", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Runtime: " + remoteRuntime + " · Entrada: " + entrypoint,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Checkbox(
+                                checked = remoteAllowNetwork,
+                                onCheckedChange = { remoteAllowNetwork = it }
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text("Permitir acceso a internet al proceso", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "Desactivado por defecto. Al activarlo, el código dentro del contenedor podrá conectarse a la red.",
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                        Button(
+                            onClick = { remoteConfirmation = true },
+                            enabled = !remoteBusy
+                        ) {
+                            Text("Enviar al PC para ejecutar")
+                        }
+                        if (remoteJob != null) {
+                            Text("Trabajo: " + remoteJob!!.id.take(8) + " · " + remoteJob!!.status,
+                                color = MaterialTheme.colorScheme.primary)
+                            if (remoteJob!!.stdout.isNotBlank()) {
+                                Text("Salida:\n" + remoteJob!!.stdout.take(2500), style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (remoteJob!!.stderr.isNotBlank()) {
+                                Text("Errores:\n" + remoteJob!!.stderr.take(2000), color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (remoteJob!!.error != null) {
+                                Text(remoteJob!!.error ?: "", color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = { refreshRemoteJob() }, enabled = !remoteBusy) {
+                                    Text("Actualizar")
+                                }
+                                TextButton(onClick = { refreshRemoteJob(cancel = true) }, enabled = !remoteBusy) {
+                                    Text("Cancelar trabajo")
+                                }
+                            }
+                        }
+                    } else if (remoteConnected) {
+                        Text(
+                            "El agente está conectado, pero este repositorio no tiene una entrada de CLI reconocida por los runtimes del PC. Las aplicaciones de escritorio, CUDA y otros sistemas especiales necesitan adaptadores adicionales.",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -671,9 +901,12 @@ private fun RunScreen(
 
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text("Qué todavía necesita otros motores", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("Windows/macOS y programas con interfaz gráfica necesitan un PC. CUDA necesita una GPU/controladores compatibles. Docker completo, módulos de kernel y aislamiento fuerte no se consiguen con PRoot en Android.")
-                Text("La siguiente capa será un agente para PC y un sandbox remoto con límites de CPU, RAM, red, tiempo y almacenamiento.", color = MaterialTheme.colorScheme.primary)
+                Text("Límites reales de compatibilidad", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Windows/macOS y programas con interfaz gráfica necesitan su sistema de escritorio. CUDA necesita una GPU y controladores compatibles. Docker completo y módulos de kernel no se convierten en funciones Android mediante una descarga.")
+                Text(
+                    "El agente de PC ejecuta CLI compatibles dentro de Docker endurecido; no ejecuta aplicaciones GUI ni proporciona GPU por defecto.",
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
         }
     }
@@ -705,6 +938,36 @@ private fun RunScreen(
             },
             dismissButton = {
                 TextButton(onClick = { confirmation = null }) { Text("Cancelar") }
+            }
+        )
+    }
+
+    if (remoteConfirmation) {
+        AlertDialog(
+            onDismissRequest = { remoteConfirmation = false },
+            title = { Text("Confirmar ejecución en tu PC") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(repository?.fullName ?: "", fontWeight = FontWeight.SemiBold)
+                    Text("Commit: " + (inspection?.commitSha ?: "").take(12))
+                    Text("Runtime: " + (remoteRuntime ?: "") + " · Archivo: " + (entrypoint ?: ""))
+                    Text("Red: " + if (remoteAllowNetwork) "permitida" else "desactivada")
+                    Text("Límites iniciales: 5 minutos, 1 GB de RAM y 1 CPU.")
+                    Text(
+                        "El contenedor monta el código fuente en solo lectura, sin capacidades Linux y sin red salvo que la permitas. Aun así, ningún contenedor ofrece protección absoluta frente a todos los fallos del kernel o Docker.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    remoteConfirmation = false
+                    submitRemoteJob()
+                }) { Text("Confirmar y ejecutar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { remoteConfirmation = false }) { Text("Cancelar") }
             }
         )
     }
