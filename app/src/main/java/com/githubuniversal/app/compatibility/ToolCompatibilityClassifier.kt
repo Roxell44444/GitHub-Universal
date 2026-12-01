@@ -93,7 +93,7 @@ object ToolCompatibilityClassifier {
             paths.any { it.endsWith(".py") } || "requirements.txt" in paths
         val node = evidence.declaredLanguage.equals("JavaScript", true) ||
             evidence.declaredLanguage.equals("TypeScript", true) ||
-            paths.any { it.endsWith("package.json") || it.endsWith(".js") || it.endsWith(".ts") }
+            paths.any { it.endsWith("package.json") || it.endsWith(".js") || it.endsWith(".mjs") || it.endsWith(".cjs") || it.endsWith(".ts") }
         val java = evidence.declaredLanguage.equals("Java", true) ||
             evidence.declaredLanguage.equals("Kotlin", true) ||
             paths.any { it.endsWith(".java") || it.endsWith(".kt") || it.endsWith(".gradle") || it.endsWith(".gradle.kts") || it.endsWith("pom.xml") }

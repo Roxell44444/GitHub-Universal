@@ -160,7 +160,7 @@ object TermuxCommandPlanner {
                     listOf(normalized),
                     "Ejecutar Python"
                 )
-            normalized.endsWith(".js", true) &&
+            (normalized.endsWith(".js", true) || normalized.endsWith(".mjs", true) || normalized.endsWith(".cjs", true)) &&
                 technologies.any { it.equals("Node.js", true) || it.equals("JavaScript", true) } ->
                 Triple(
                     "/data/data/com.termux/files/usr/bin/node",

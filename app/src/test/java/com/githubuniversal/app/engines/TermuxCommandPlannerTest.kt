@@ -55,6 +55,17 @@ class TermuxCommandPlannerTest {
         }.isFailure)
     }
 
+    @Test fun supportsNodeEsmAndCommonJsEntrypoints() {
+        val esm = TermuxCommandPlanner.runEntrypoint(
+            "owner/tool", sha, "src/main.mjs", setOf("Node.js")
+        )
+        val commonJs = TermuxCommandPlanner.runEntrypoint(
+            "owner/tool", sha, "src/main.cjs", setOf("Node.js")
+        )
+        assertEquals("/data/data/com.termux/files/usr/bin/node", esm.executablePath)
+        assertEquals("/data/data/com.termux/files/usr/bin/node", commonJs.executablePath)
+    }
+
     @Test fun supportsShellAndPhpEntrypoints() {
         val shell = TermuxCommandPlanner.runEntrypoint("owner/tool", sha, "run.sh", setOf("Shell"))
         val php = TermuxCommandPlanner.runEntrypoint("owner/tool", sha, "index.php", setOf("PHP"))

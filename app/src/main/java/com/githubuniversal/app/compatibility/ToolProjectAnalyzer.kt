@@ -34,7 +34,7 @@ object ToolProjectAnalyzer {
     )
     private val entryNames = setOf(
         "main.py", "app.py", "__main__.py",
-        "main.js", "index.js", "server.js",
+        "main.js", "index.js", "server.js", "main.mjs", "index.mjs", "main.cjs",
         "main.ts", "index.ts",
         "main.go", "main.rs",
         "main.sh", "run.sh", "start.sh",

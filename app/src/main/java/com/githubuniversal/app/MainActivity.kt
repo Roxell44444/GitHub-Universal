@@ -619,7 +619,7 @@ private fun RunScreen(
     val remoteRuntime = when {
         entrypoint == null -> null
         entrypoint.endsWith(".py", true) -> "python"
-        entrypoint.endsWith(".js", true) || entrypoint.endsWith(".mjs", true) -> "node"
+        entrypoint.endsWith(".js", true) || entrypoint.endsWith(".mjs", true) || entrypoint.endsWith(".cjs", true) -> "node"
         entrypoint.endsWith(".go", true) -> "go"
         entrypoint.endsWith(".php", true) -> "php"
         entrypoint.endsWith(".rb", true) -> "ruby"
