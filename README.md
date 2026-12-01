@@ -1,4 +1,4 @@
-# GitHub Universal — Android 0.5.1
+# GitHub Universal — Android · base 0.6 en desarrollo
 
 Aplicación Android para descubrir, preparar y ejecutar la mayor cantidad práctica de herramientas de GitHub desde una interfaz sencilla. El objetivo es que el usuario seleccione una herramienta y use botones, sin escribir comandos.
 
@@ -13,7 +13,7 @@ Aplicación Android para descubrir, preparar y ejecutar la mayor cantidad práct
 - Selector de script Python, revisión de requirements.txt, aviso de manifiestos no interpretados, consentimiento antes de ejecutar, salida limitada, botón de detener y límite de 10 minutos.
 - Biblioteca inicial: requests 2.34.2.
 
-## Límites actuales
+## Nueva base 0.6 en desarrollo\n\n- Arquitectura modular documentada en `docs/ARCHITECTURE-0.6.md`.\n- Matriz honesta de compatibilidad multiplataforma en `docs/COMPATIBILITY-MATRIX.md`.\n- Primer clasificador Kotlin explicable: detecta ejecutables Windows/macOS/Linux, Docker, requisitos de kernel, CUDA/GPU, GUI de escritorio y lenguajes.\n- Pruebas unitarias del clasificador para rutas locales, remotas y no compatibles.\n\nEste clasificador es un prediagnóstico basado en evidencias; no garantiza que un repositorio sea seguro ni que funcione.\n\n## Límites actuales
 
 - La ejecución Python ocurre en un proceso Android separado, pero **no es una sandbox fuerte**: comparte UID, permisos e Internet con la aplicación.
 - No se instala pip de forma dinámica. Los paquetes no incluidos o las dependencias no verificadas pueden impedir la ejecución.
