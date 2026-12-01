@@ -2,7 +2,7 @@ package com.githubuniversal.app.engines
 
 enum class RuntimeFamily {
     PYTHON, NODE, JVM, RUST, GO, C_CPP, PHP, RUBY, PERL, LUA, SHELL, R,
-    WEBASSEMBLY, LINUX_USERLAND, DOCKER_OCI, DESKTOP_GUI, CUDA, KERNEL
+    JULIA, DART, SWIFT, DOTNET, WEBASSEMBLY, LINUX_USERLAND, DOCKER_OCI, DESKTOP_GUI, CUDA, KERNEL
 }
 
 data class RuntimeCapability(
@@ -27,6 +27,10 @@ object RuntimeCapabilityCatalog {
         RuntimeCapability(RuntimeFamily.LUA, "Lua", true, false, "Scripts Lua."),
         RuntimeCapability(RuntimeFamily.SHELL, "Shell / Bash", true, false, "Automatización CLI y scripts de terminal."),
         RuntimeCapability(RuntimeFamily.R, "R", true, false, "Análisis estadístico; requiere comprobar paquetes y RAM."),
+        RuntimeCapability(RuntimeFamily.JULIA, "Julia", false, true, "CLI remoto; descarga de paquetes desactivada hasta autorizar red."),
+        RuntimeCapability(RuntimeFamily.DART, "Dart", false, true, "Dart CLI y scripts; proyectos Flutter necesitan adaptador Android/GUI."),
+        RuntimeCapability(RuntimeFamily.SWIFT, "Swift", false, true, "Compilación Swift para destinos Linux compatibles; apps iOS requieren macOS/Xcode."),
+        RuntimeCapability(RuntimeFamily.DOTNET, ".NET", false, true, "SDK .NET CLI; WPF/WinForms/desktop GUI requieren Windows."),
         RuntimeCapability(RuntimeFamily.WEBASSEMBLY, "WebAssembly", false, false, "Necesita un runtime WASM compatible que aún no está integrado."),
         RuntimeCapability(RuntimeFamily.LINUX_USERLAND, "Linux userland", true, false, "PRoot puede proporcionar una distribución Linux sin root, con limitaciones de kernel."),
         RuntimeCapability(RuntimeFamily.DOCKER_OCI, "Docker / OCI", false, true, "Necesita un motor remoto o funciones OCI sin daemon que no requieran kernel real."),

@@ -366,8 +366,14 @@ class JobManager {
       const baseline = hashSourceTree(sourceDirectory);
       job.sourceBytes = baseline.totalBytes;
 
-      const manifestNames = fs.existsSync(path.join(sourceDirectory, "Cargo.toml"))
-        ? ["Cargo.toml"] : [];
+      const trackedPaths = (await runLimited("git", ["ls-tree", "-r", "--name-only", "HEAD"], {
+        cwd: sourceDirectory, env, timeoutMs: 15_000
+      })).stdout.split(/\r?\n/).filter(Boolean);
+      const manifestNames = [];
+      if (fs.existsSync(path.join(sourceDirectory, "Cargo.toml"))) manifestNames.push("Cargo.toml");
+      if (trackedPaths.some((entry) => entry.toLowerCase().endsWith(".csproj"))) {
+        manifestNames.push(".csproj");
+      }
       const runtime = createRuntimeCommand(request.runtime, request.entrypoint, request.args, manifestNames);
       await this.ensureImage(runtime.image, job);
       if (job.cancelled) return;

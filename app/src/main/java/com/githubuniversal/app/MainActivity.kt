@@ -613,6 +613,10 @@ private fun RunScreen(
             path.endsWith(".cpp", true) || path.endsWith(".cc", true) || path.endsWith(".c", true) ->
                 projectTechnology.any { it.equals("C/C++", true) }
             path.endsWith(".java", true) -> projectTechnology.any { it.equals("JVM", true) }
+            path.endsWith(".jl", true) -> projectTechnology.any { it.equals("Julia", true) }
+            path.endsWith(".dart", true) -> projectTechnology.any { it.equals("Dart", true) }
+            path.endsWith(".swift", true) -> projectTechnology.any { it.equals("Swift", true) }
+            path.endsWith(".csproj", true) -> projectTechnology.any { it.equals(".NET", true) }
             else -> false
         }
     }
@@ -629,6 +633,10 @@ private fun RunScreen(
         entrypoint.endsWith(".rs", true) -> "rust"
         entrypoint.endsWith(".cpp", true) || entrypoint.endsWith(".cc", true) || entrypoint.endsWith(".c", true) -> "cpp"
         entrypoint.endsWith(".java", true) -> "java"
+        entrypoint.endsWith(".jl", true) -> "julia"
+        entrypoint.endsWith(".dart", true) -> "dart"
+        entrypoint.endsWith(".swift", true) -> "swift"
+        entrypoint.endsWith(".csproj", true) -> "dotnet"
         else -> null
     }
 
