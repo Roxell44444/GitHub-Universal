@@ -42,7 +42,9 @@ Cada trabajo:
 - Desactiva la red por defecto.
 - Activa un filesystem raíz de solo lectura, elimina capacidades Linux, establece no-new-privileges, limita procesos, memoria, CPU, archivos abiertos y tiempo.
 - No monta el socket Docker, directorios personales, dispositivos ni credenciales del host.
-- Limita la salida y elimina el contenedor y los archivos temporales al terminar.
+- Limita la salida de consola; expone como resultados solo archivos nuevos o modificados, limitados a 250 archivos y 100 MiB, verificados por SHA-256.
+- Los artefactos se conservan hasta 24 horas y se eliminan automáticamente; no se descarga el repositorio original completo como si fuera un resultado.
+- Elimina el contenedor, el espacio de trabajo temporal y los archivos no publicados al terminar.
 
 La opción allowNetwork=true cambia el contenedor a una red bridge y debe reservarse para un trabajo que realmente necesite conectividad y haya sido aprobado desde la app. La ejecución sigue dependiendo de la seguridad del kernel y de Docker; no es una garantía contra todos los escapes de contenedor. No uses el agente como root y mantén Docker actualizado.
 

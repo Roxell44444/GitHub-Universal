@@ -460,6 +460,11 @@ class JobManager {
       if (job.containerName) {
         spawn("docker", ["rm", "-f", job.containerName], { windowsHide: true, stdio: "ignore" });
       }
+      if (!job.artifacts || job.artifacts.length === 0) {
+        try { fs.rmSync(outputDirectory, { recursive: true, force: true }); } catch {}
+      } else {
+        try { fs.chmodSync(outputDirectory, 0o700); } catch {}
+      }
       try { fs.rmSync(workDirectory, { recursive: true, force: true }); } catch {}
       if (job.status === "preparing") {
         job.status = job.cancelled ? "cancelled" : "failed";

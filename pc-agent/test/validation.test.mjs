@@ -59,7 +59,7 @@ test("Docker invocation has a writable temporary workspace and bounded output mo
   assert.ok(args.some((arg) => arg.includes("target=/source,readonly")));
   assert.ok(args.some((arg) => arg.includes("target=/output")));
   assert.ok(args.some((arg) => arg.includes("/workspace:rw,exec")));
-  assert.ok(args.includes("chmod -R u+rwX /workspace"));
+  assert.ok(args.some((arg) => arg.includes("chmod -R u+rwX /workspace")));
   assert.ok(!args.some((arg) => arg.includes("/var/run/docker.sock")));
 });
 
