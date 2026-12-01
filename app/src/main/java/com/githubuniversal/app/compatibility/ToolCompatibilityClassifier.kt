@@ -25,6 +25,10 @@ data class ToolEvidence(
     val hasLuaRuntime: Boolean = false,
     val hasShellRuntime: Boolean = false,
     val hasRRuntime: Boolean = false,
+    val hasJuliaRuntime: Boolean = false,
+    val hasDartRuntime: Boolean = false,
+    val hasSwiftRuntime: Boolean = false,
+    val hasDotnetRuntime: Boolean = false,
     val hasCCompiler: Boolean = false,
     val hasLinuxUserland: Boolean = false,
     val hasRemoteBackend: Boolean = false
@@ -111,6 +115,13 @@ object ToolCompatibilityClassifier {
         val shell = evidence.declaredLanguage.equals("Shell", true) ||
             paths.any { it.endsWith(".sh") || it.endsWith(".bash") }
         val r = evidence.declaredLanguage.equals("R", true) || paths.any { it.endsWith(".r") }
+        val julia = evidence.declaredLanguage.equals("Julia", true) || paths.any { it.endsWith(".jl") }
+        val dart = evidence.declaredLanguage.equals("Dart", true) ||
+            paths.any { it.endsWith(".dart") || it.endsWith("pubspec.yaml") }
+        val swift = evidence.declaredLanguage.equals("Swift", true) ||
+            paths.any { it.endsWith(".swift") || it.endsWith("package.swift") }
+        val dotnet = evidence.declaredLanguage.equals("C#", true) ||
+            paths.any { it.endsWith(".cs") || it.endsWith(".csproj") || it.endsWith(".sln") }
         val cCpp = evidence.declaredLanguage in setOf("C", "C++") ||
             paths.any { it.endsWith(".c") || it.endsWith(".cc") || it.endsWith(".cpp") || it.endsWith(".h") || it.endsWith(".hpp") }
         val wasm = paths.any { it.endsWith(".wasm") || it.endsWith(".wat") } ||
@@ -128,6 +139,10 @@ object ToolCompatibilityClassifier {
         if (lua) technologies += "Lua"
         if (shell) technologies += "Shell"
         if (r) technologies += "R"
+        if (julia) technologies += "Julia"
+        if (dart) technologies += "Dart"
+        if (swift) technologies += "Swift"
+        if (dotnet) technologies += ".NET"
         if (cCpp) technologies += "C/C++"
         if (wasm) technologies += "WebAssembly"
 
@@ -143,6 +158,10 @@ object ToolCompatibilityClassifier {
             (lua && !evidence.hasLuaRuntime) ||
             (shell && !evidence.hasShellRuntime) ||
             (r && !evidence.hasRRuntime) ||
+            (julia && !evidence.hasJuliaRuntime) ||
+            (dart && !evidence.hasDartRuntime) ||
+            (swift && !evidence.hasSwiftRuntime) ||
+            (dotnet && !evidence.hasDotnetRuntime) ||
             (cCpp && !evidence.hasCCompiler) ||
             (wasm && !evidence.hasWasmRuntime)
 
@@ -185,6 +204,10 @@ object ToolCompatibilityClassifier {
             (lua && evidence.hasLuaRuntime) ||
             (shell && evidence.hasShellRuntime) ||
             (r && evidence.hasRRuntime) ||
+            (julia && evidence.hasJuliaRuntime) ||
+            (dart && evidence.hasDartRuntime) ||
+            (swift && evidence.hasSwiftRuntime) ||
+            (dotnet && evidence.hasDotnetRuntime) ||
             (cCpp && evidence.hasCCompiler) ||
             (wasm && evidence.hasWasmRuntime)
 

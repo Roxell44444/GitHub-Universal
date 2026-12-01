@@ -91,4 +91,24 @@ class ToolCompatibilityClassifierTest {
         assertEquals(ExecutionRoute.MANUAL_REVIEW, missing.route)
         assertEquals(ExecutionRoute.LOCAL_ANDROID, available.route)
     }
+
+    @Test fun recognizesJuliaDartSwiftAndDotNetButRequiresTheirRuntimes() {
+        val missing = ToolCompatibilityClassifier.assess(
+            ToolEvidence(paths=setOf("src/main.jl", "pubspec.yaml", "Sources/main.swift", "App.csproj"))
+        )
+        assertEquals(ExecutionRoute.MANUAL_REVIEW, missing.route)
+        assertTrue("Julia" in missing.detectedTechnologies)
+        assertTrue("Dart" in missing.detectedTechnologies)
+        assertTrue("Swift" in missing.detectedTechnologies)
+        assertTrue(".NET" in missing.detectedTechnologies)
+
+        val available = ToolCompatibilityClassifier.assess(
+            ToolEvidence(
+                paths=setOf("src/main.jl"),
+                hasJuliaRuntime=true
+            )
+        )
+        assertEquals(ExecutionRoute.LOCAL_ANDROID, available.route)
+    }
+
 }
