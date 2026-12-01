@@ -112,15 +112,21 @@ export function buildDockerArgs({
   if (typeof sourceDirectory !== "string" || sourceDirectory.length === 0) throw new Error("Missing source directory");
   if (typeof outputDirectory !== "string" || outputDirectory.length === 0) throw new Error("Missing output directory");
 
+  const dollar = "$";
+  const exportCommand =
+    "find /workspace -type f -exec sh -c 'for file do rel=" + dollar +
+    "{file#/workspace/}; target=\\"/output/" + dollar +
+    "rel\\"; mkdir -p \\"$(dirname \\"$target\\")\\"; cp -- \\"$file\\" \\"$target\\"; done' sh {} +";
   const wrapper = [
     "set -eu",
-    "cp -a /source/. /workspace/",
+    "cp -R /source/. /workspace/",
+    "chmod -R u+rwX /workspace",
     "cd /workspace",
     "set +e",
     '"$@"',
     "status=$?",
     "set -e",
-    "find /workspace -type f -exec sh -c 'for file do rel=$(printf \"%s\" \"$file\" | sed \"s#^/workspace/##\"); target=\"/output/$rel\"; mkdir -p \"$(dirname \"$target\")\"; cp -- \"$file\" \"$target\"; done' sh {} +",
+    exportCommand,
     'exit "$status"'
   ].join("\n");
 

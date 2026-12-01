@@ -35,7 +35,9 @@ No se construyen ni ejecutan Dockerfiles del repositorio. La instalación de dep
 Cada trabajo:
 - Descarga un commit SHA completo, no una rama móvil.
 - No inicializa submódulos ni ejecuta hooks Git.
-- Monta el código fuente en solo lectura.
+- Monta el commit original en solo lectura y copia el código a un espacio temporal escribible dentro del contenedor.
+- Publica una carpeta de salida exclusiva del trabajo; solo se conservan los archivos nuevos o modificados, tras validación de rutas, enlaces y SHA-256.
+- Limita la salida a 250 archivos y 100 MiB. Los archivos se pueden consultar y descargar durante 24 horas.
 - Ejecuta una imagen de runtime permitida, no una imagen elegida por el repositorio.
 - Desactiva la red por defecto.
 - Activa un filesystem raíz de solo lectura, elimina capacidades Linux, establece no-new-privileges, limita procesos, memoria, CPU, archivos abiertos y tiempo.

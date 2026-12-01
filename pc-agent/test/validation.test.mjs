@@ -45,26 +45,31 @@ test("Rust requires a Cargo manifest and runs offline by default", () => {
   assert.deepEqual(command.command, ["cargo", "run", "--offline", "--"]);
 });
 
-test("Docker invocation is hardened and has no host socket or writable source mount", () => {
+test("Docker invocation has a writable temporary workspace and bounded output mount", () => {
   const args = buildDockerArgs({
     containerName:"ghu-test", image:RUNTIMES.python.image,
-    sourceDirectory:"/tmp/ghu-source", command:["python","-u","main.py"]
+    sourceDirectory:"/tmp/ghu-source",
+    outputDirectory:"/tmp/ghu-output",
+    command:["python","-u","main.py"]
   });
   assert.ok(args.includes("none"));
   assert.ok(args.includes("--read-only"));
   assert.ok(args.includes("--cap-drop=ALL"));
   assert.ok(args.includes("--security-opt=no-new-privileges:true"));
-  assert.ok(args.some((arg) => arg.includes("target=/workspace,readonly")));
+  assert.ok(args.some((arg) => arg.includes("target=/source,readonly")));
+  assert.ok(args.some((arg) => arg.includes("target=/output")));
+  assert.ok(args.some((arg) => arg.includes("/workspace:rw,exec")));
+  assert.ok(args.includes("chmod -R u+rwX /workspace"));
   assert.ok(!args.some((arg) => arg.includes("/var/run/docker.sock")));
 });
 
 test("rejects unapproved images and dangerous resource values", () => {
   assert.throws(() => buildDockerArgs({
     containerName:"ghu-test", image:"alpine:latest",
-    sourceDirectory:"/tmp/ghu-source", command:["sh"]
+    sourceDirectory:"/tmp/ghu-source", outputDirectory:"/tmp/ghu-output", command:["sh"]
   }));
   assert.throws(() => buildDockerArgs({
     containerName:"ghu-test", image:RUNTIMES.python.image,
-    sourceDirectory:"/tmp/ghu-source", command:["python"], memoryMiB:65536
+    sourceDirectory:"/tmp/ghu-source", outputDirectory:"/tmp/ghu-output", command:["python"], memoryMiB:65536
   }));
 });

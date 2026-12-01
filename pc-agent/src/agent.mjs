@@ -447,6 +447,7 @@ class JobManager {
             job.artifacts = result.artifacts;
             job.artifactsTruncated = result.truncated;
             job.artifactsBytes = result.totalBytes;
+            try { fs.chmodSync(outputDirectory, 0o700); } catch {}
             if (result.artifacts.length > 0) scheduleArtifactCleanup(outputDirectory);
             else fs.rmSync(outputDirectory, { recursive: true, force: true });
           } catch (artifactError) {
