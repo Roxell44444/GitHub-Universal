@@ -352,7 +352,7 @@ object RemoteAgentClient {
                 normalized.length <= 240 &&
                 !normalized.startsWith("/") &&
                 !Regex("^[a-zA-Z]:").containsMatchIn(normalized) &&
-                normalized.none { it == '\\u0000' } &&
+                normalized.none { it.code == 0 } &&
                 normalized.split('/').none { it.isBlank() || it == "." || it == ".." }
         ) { "La ruta del archivo generado no es válida." }
         return normalized
