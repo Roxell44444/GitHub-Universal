@@ -95,6 +95,7 @@ export const RUNTIMES = Object.freeze({
     image: "github-universal/wasmtime:51.0.0",
     command(entrypoint, args) {
       return [
+        "/usr/local/bin/wasmtime",
         "run",
         "-W", "fuel=500000000",
         "-W", "max-memory-size=536870912",
@@ -210,8 +211,9 @@ export function buildDockerArgs({
     "--env=GOCACHE=/tmp/go-cache",
     "--env=GOPATH=/tmp/go",
     "--env=CARGO_HOME=/tmp/cargo",
+    "--entrypoint=/bin/sh",
     image,
-    "/bin/sh", "-c", wrapper, "ghu",
+    "-c", wrapper, "ghu",
     ...command
   ];
 }

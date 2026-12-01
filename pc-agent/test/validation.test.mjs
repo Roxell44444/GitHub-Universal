@@ -110,6 +110,7 @@ test("WebAssembly uses a pinned Wasmtime runtime with fuel, memory and project-o
   const command = createRuntimeCommand("wasm", "bin/tool.wasm", ["--help"]);
   assert.equal(command.image, "github-universal/wasmtime:51.0.0");
   assert.deepEqual(command.command, [
+    "/usr/local/bin/wasmtime",
     "run",
     "-W", "fuel=500000000",
     "-W", "max-memory-size=536870912",
