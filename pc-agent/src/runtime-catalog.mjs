@@ -225,6 +225,7 @@ export function buildDockerArgs({
     "--env=TMPDIR=/tmp",
     "--env=PYTHONDONTWRITEBYTECODE=1",
     "--env=PYTHONUNBUFFERED=1",
+    "--env=PYTHONPATH=/tmp/python-packages",
     "--env=GOCACHE=/tmp/go-cache",
     "--env=GOPATH=/tmp/go",
     "--env=CARGO_HOME=/tmp/cargo",

@@ -26,7 +26,7 @@ No reenvíes este puerto a internet. Usa únicamente una LAN de confianza o una 
 
 Python, Node.js, Java, Go, Rust/Cargo, C/C++, PHP, Ruby, Perl, Lua, Bash, R, Julia, Dart, Swift y .NET.
 
-Se usan imágenes predefinidas, no imágenes Docker elegidas por el repositorio. No se construyen Dockerfiles del proyecto ni se ejecutan hooks. La instalación de dependencias no es automática: proyectos que necesiten NuGet, pub, paquetes Julia/R, SwiftPM, gems, CPAN, Composer, pip o npm pueden fallar sin red o si los paquetes no están disponibles en la imagen. El usuario puede permitir red explícitamente por tarea; el valor por defecto es sin red.
+Se usan imágenes predefinidas, no imágenes Docker elegidas por el repositorio. No se construyen Dockerfiles del proyecto ni se ejecutan hooks. La instalación de dependencias requiere activar el control explícito en la app y autorizar red para ese trabajo. Los preparadores iniciales son: pip con wheels binarios solamente, npm con scripts de ciclo de vida desactivados y go mod download. Los proyectos que necesiten NuGet, pub, paquetes Julia/R, SwiftPM, gems, CPAN, Composer u otros pasos no contemplados deben prepararse manualmente; no se ejecutan silenciosamente.
 
 Apps WPF/WinForms, GUI Windows/macOS, Xcode/iOS, CUDA/GPU, módulos de kernel y servicios que requieren un host dedicado no están cubiertos por este runner CLI.
 

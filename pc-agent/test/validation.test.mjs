@@ -143,7 +143,7 @@ test("Python installs wheels only and Node ignores install lifecycle scripts", (
   );
   assert.deepEqual(python.setupCommands[0], [
     "python", "-m", "pip", "install", "--disable-pip-version-check",
-    "--only-binary=:all:", "--no-input", "-r", "requirements.txt"
+    "--only-binary=:all:", "--no-input", "--target", "/tmp/python-packages", "-r", "requirements.txt"
   ]);
   const node = createRuntimeCommand(
     "node", "main.js", [], ["package.json", "package-lock.json"], { installDependencies:true }
