@@ -379,15 +379,17 @@ class JobManager {
       if (resolved !== request.sha) throw new Error("Fetched source did not resolve to the requested commit SHA.");
       if (job.cancelled) return;
 
-      // Keep the repository snapshot immutable in the container and readable by its unprivileged UID.
+      // Read the tracked tree while the local Git metadata still exists.
+      // The snapshot is pinned to the checked-out commit and submodules are disabled.
+      const trackedPaths = (await runLimited("git", ["ls-tree", "-r", "--name-only", "HEAD"], {
+        cwd: sourceDirectory, env, timeoutMs: 15_000
+      })).stdout.split(/\r?\n/).filter(Boolean);
+
+      // Keep only the immutable source snapshot in the container, without its Git metadata.
       fs.rmSync(path.join(sourceDirectory, ".git"), { recursive: true, force: true });
       makeSourceReadable(sourceDirectory);
       const baseline = hashSourceTree(sourceDirectory);
       job.sourceBytes = baseline.totalBytes;
-
-      const trackedPaths = (await runLimited("git", ["ls-tree", "-r", "--name-only", "HEAD"], {
-        cwd: sourceDirectory, env, timeoutMs: 15_000
-      })).stdout.split(/\r?\n/).filter(Boolean);
       const manifestNames = [];
       const rootManifests = [
         "requirements.txt", "pyproject.toml", "package.json", "package-lock.json",
