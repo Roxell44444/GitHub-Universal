@@ -2,7 +2,7 @@ import { RUNTIMES } from "./runtime-catalog.mjs";
 
 const REPO_PATTERN = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const SHA_PATTERN = /^[a-fA-F0-9]{40}$/;
-const RUNTIME_NAMES = new Set(Object.keys(RUNTIMES));
+const RUNTIME_NAMES = new Set([...Object.keys(RUNTIMES), "auto"]);
 
 export function validateJobRequest(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
@@ -17,7 +17,9 @@ export function validateJobRequest(input) {
 
   const runtime = typeof input.runtime === "string" ? input.runtime.toLowerCase() : "";
   if (!RUNTIME_NAMES.has(runtime)) throw new Error("Unsupported runtime: " + runtime);
-  const entrypoint = validateRelativePath(input.entrypoint);
+  const entrypoint = runtime === "auto"
+    ? (input.entrypoint === "AUTO" ? "AUTO" : validateRelativePath(input.entrypoint))
+    : validateRelativePath(input.entrypoint);
 
   const args = input.args === undefined ? [] : input.args;
   if (!Array.isArray(args) || args.length > 20 ||
