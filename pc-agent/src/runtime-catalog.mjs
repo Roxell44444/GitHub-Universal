@@ -1,6 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 
+function shellQuote(value) {
+  return "'" + String(value).replaceAll("'", "'\\''") + "'";
+}
+
 export const RUNTIMES = Object.freeze({
   python: {
     label: "Python",
@@ -85,7 +89,7 @@ export const RUNTIMES = Object.freeze({
     image: "gcc:14-bookworm",
     command(entrypoint, args) {
       const compiler = entrypoint.toLowerCase().endsWith(".c") ? "gcc" : "g++";
-      const compile = compiler + " " + JSON.stringify(entrypoint) + " -O2 -o /tmp/ghu-program && exec /tmp/ghu-program";
+      const compile = compiler + " " + shellQuote(entrypoint) + " -O2 -o /tmp/ghu-program && exec /tmp/ghu-program";
       return ["bash", "-lc", compile + ' "$@"', "ghu", ...args];
     }
   },
@@ -126,7 +130,7 @@ export const RUNTIMES = Object.freeze({
     image: "github-universal/toolbox:0.7.0",
     command(entrypoint, args) {
       const name = entrypoint.toLowerCase();
-      if (name === "makefile" || name === "makefile") return ["make", ...(args.length ? args : [])];
+      if (name === "makefile") return ["make", ...args];
       if (name === "cmakelists.txt") return ["bash", "-lc", "cmake -S . -B /tmp/ghu-build && cmake --build /tmp/ghu-build --parallel 2", "ghu", ...args];
       if (name === "meson.build") return ["bash", "-lc", "meson setup /tmp/ghu-build . && meson compile -C /tmp/ghu-build", "ghu", ...args];
       return ["bash", "--noprofile", "--norc", entrypoint, ...args];
@@ -294,8 +298,29 @@ export function detectRuntimeCommand(sourceDirectory, trackedPaths, args = [], o
     if (entry) return { ...createRuntimeCommand("node", entry, args, manifests, options), runtimeName: "node", entrypoint: entry };
   }
   if (has("requirements.txt") || has("pyproject.toml") || has("setup.py")) {
-    const entry = choose(["main.py", "app.py", "__main__.py", "src/main.py", "src/app.py", "app/main.py"], (value) => /\.py$/i.test(value));
-    if (entry) return { ...createRuntimeCommand("python", entry, args, manifests, options), runtimeName: "python", entrypoint: entry };
+    if (has("pyproject.toml")) {
+      const pyproject = fs.readFileSync(path.join(sourceDirectory, "pyproject.toml"), "utf8");
+      const scriptsSection = pyproject.match(/^\\[project\\.scripts\\]\\s*$([\\s\\S]*?)(?=^\\[|$)/m)?.[1] || "";
+      const entries = scriptsSection.split(/\\r?\\n/);
+      for (const line of entries) {
+        const script = line.match(/^\\s*(?:["']([^"']+)["']|([A-Za-z0-9_.-]+))\\s*=\\s*["']([A-Za-z_][A-Za-z0-9_.]*(?::[A-Za-z_][A-Za-z0-9_.]*)?)["']\\s*(?:#.*)?$/);
+        if (!script) continue;
+        const target = script[3].split(":");
+        const moduleName = target[0];
+        const callable = target[1] || "";
+        if (!/^[A-Za-z_][A-Za-z0-9_.]*$/.test(moduleName) ||
+            (callable && !/^[A-Za-z_][A-Za-z0-9_.]*$/.test(callable))) continue;
+        const pythonCode = "import importlib,sys; _f=importlib.import_module(" +
+          JSON.stringify(moduleName) + "); " +
+          (callable ? "exec('_f='+repr(_f)); " : "") +
+          "sys.exit(getattr(_f," + JSON.stringify(callable.split(".")[0]) + ")())";
+        const command = ["python", "-c", pythonCode, ...args];
+        const runtime = createRuntimeCommand("python", "src/main.py", args, manifests, options);
+        return { ...runtime, command, runtimeName: "python", entrypoint: "pyproject.toml" };
+      }
+    }
+    const packageMain = choose(["src/__main__.py", "__main__.py", "main.py", "app.py", "src/main.py", "src/app.py", "app/main.py"], (value) => /\\.py$/i.test(value));
+    if (packageMain) return { ...createRuntimeCommand("python", packageMain, args, manifests, options), runtimeName: "python", entrypoint: packageMain };
   }
   if (has("go.mod")) return { ...createRuntimeCommand("go", "go.mod", args, manifests, options), runtimeName: "go", entrypoint: "go.mod" };
   if (has("Cargo.toml")) return { ...createRuntimeCommand("rust", "Cargo.toml", args, manifests, options), runtimeName: "rust", entrypoint: "Cargo.toml" };
@@ -468,7 +493,7 @@ export function buildDockerArgs({
     "--env=TMPDIR=/tmp",
     "--env=PYTHONDONTWRITEBYTECODE=1",
     "--env=PYTHONUNBUFFERED=1",
-    "--env=PYTHONPATH=/tmp/python-packages",
+    "--env=PYTHONPATH=/workspace:/workspace/src:/tmp/python-packages",
     "--env=GOCACHE=/tmp/go-cache",
     "--env=GOPATH=/tmp/go",
     "--env=CARGO_HOME=/tmp/cargo",
