@@ -36,6 +36,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +67,7 @@ import com.githubuniversal.app.engines.RemoteAgentConfigValidator
 import com.githubuniversal.app.engines.RemoteAgentStore
 import com.githubuniversal.app.engines.RemoteAgentJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -506,6 +508,37 @@ private fun RunScreen(
     var remoteArtifacts by remember { mutableStateOf(emptyList<RemoteAgentArtifact>()) }
     var remoteArtifactsTruncated by remember { mutableStateOf(false) }
     var pendingArtifact by remember { mutableStateOf<RemoteAgentArtifact?>(null) }
+
+    LaunchedEffect(remoteConfig, remoteJob?.id) {
+        val config = remoteConfig
+        val initialJob = remoteJob
+        if (config != null && initialJob != null &&
+            initialJob.status in setOf("queued", "preparing", "running")
+        ) {
+            var continuePolling = true
+            while (continuePolling) {
+                delay(2000)
+                try {
+                    val latest = RemoteAgentClient.getJob(config, initialJob.id)
+                    remoteJob = latest
+                    if (latest.status in setOf("completed", "failed", "cancelled")) {
+                        val result = RemoteAgentClient.listArtifacts(config, latest.id)
+                        remoteArtifacts = result.artifacts
+                        remoteArtifactsTruncated = result.truncated
+                        remoteMessage = when {
+                            result.error != null -> result.error
+                            result.artifacts.isEmpty() -> "Ejecución terminada. No se generaron archivos nuevos."
+                            else -> "Ejecución terminada. Se recibieron " + result.artifacts.size + " archivos."
+                        }
+                        continuePolling = false
+                    }
+                } catch (exception: Exception) {
+                    remoteMessage = exception.message ?: "Se perdió la conexión al consultar el resultado."
+                    continuePolling = false
+                }
+            }
+        }
+    }
 
     val artifactSaveLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream")
