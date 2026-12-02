@@ -24,9 +24,11 @@ No reenvíes este puerto a internet. Usa únicamente una LAN de confianza o una 
 
 ## Runtimes CLI predefinidos
 
-Python, Node.js/TypeScript, Java, Maven, Gradle, Go, Rust/Cargo, C/C++, PHP/Composer, Ruby/Bundler, Perl, Lua, Bash, R, Julia, Dart, Swift, .NET y WebAssembly/WASI.
+Python, Node.js/TypeScript, Java, Maven, Gradle, Go, Rust/Cargo, C/C++, PHP/Composer, Ruby/Bundler, Perl, Lua, Bash, R, Julia, Dart, Swift, .NET y WebAssembly/WASI. Una imagen Linux general añade Make, CMake, Meson y herramientas comunes.
 
 Se usan imágenes predefinidas, no imágenes Docker elegidas por el repositorio. No se construyen Dockerfiles del proyecto ni se ejecutan hooks. La instalación de dependencias requiere activar el control explícito en la app y autorizar red para ese trabajo. Los adaptadores de preparación cubren pip, npm (scripts de ciclo de vida desactivados), Go modules, Cargo, Bundler, Dart pub, SwiftPM, NuGet, Julia, Composer, Maven y Gradle. La preparación requiere activar el control explícito en la app y autorizar red para ese trabajo. El agente no ejecuta hooks npm ni scripts ocultos de instalación.
+
+Si no se reconoce el sistema de inicio, el agente busca el último GitHub Release y selecciona un artefacto Linux para la arquitectura del contenedor. Solo se ejecutan binarios o archivos tar.gz/tar.xz/tar de hasta 128 MiB. Si GitHub publica digest SHA-256, se verifica contra la descarga.
 
 Apps WPF/WinForms, GUI Windows/macOS, Xcode/iOS, CUDA/GPU, módulos de kernel y servicios que requieren un host dedicado no están cubiertos por este runner CLI.
 
