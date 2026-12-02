@@ -257,7 +257,7 @@ test("automatic runner selects Maven and Gradle build systems", () => {
 test("automatic runner detects a Makefile run target in a general Linux toolbox", () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "ghu-auto-make-"));
   try {
-    fs.writeFileSync(path.join(directory, "Makefile"), "all:\\n\\techo build\\nrun:\\n\\t./tool --version\\n");
+    fs.writeFileSync(path.join(directory, "Makefile"), "all:\n\techo build\nrun:\n\t./tool --version\n");
     const plan = detectRuntimeCommand(directory, ["Makefile"]);
     assert.equal(plan.runtimeName, "toolbox");
     assert.equal(plan.entrypoint, "Makefile");
@@ -282,7 +282,7 @@ test("automatic runner builds and launches a CMake executable in the toolbox", (
       "cmake_minimum_required(VERSION 3.16)",
       "project(sample)",
       "add_executable(sample src/main.cpp)"
-    ].join("\\n"));
+    ].join("\n"));
     const plan = detectRuntimeCommand(directory, ["CMakeLists.txt", "src/main.cpp"], ["--help"]);
     assert.equal(plan.runtimeName, "toolbox");
     assert.equal(plan.entrypoint, "CMakeLists.txt");
@@ -301,4 +301,45 @@ test("C and C++ runners compile with their respective compiler and pass args", (
   assert.ok(c.command.join(" ").includes("g++"));
   assert.deepEqual(c.command.slice(-2), ["ghu", "--version"]);
   assert.deepEqual(cpp.command.slice(-2), ["ghu", "--help"]);
+});
+
+
+test("automatic runner resolves a Python pyproject console script", () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "ghu-auto-python-"));
+  try {
+    fs.writeFileSync(path.join(directory, "pyproject.toml"), [
+      "[project]",
+      'name = "sample-tool"',
+      "[project.scripts]",
+      'sample-tool = "sample_tool.cli:main"'
+    ].join("\n"));
+    const plan = detectRuntimeCommand(directory, ["pyproject.toml", "src/sample_tool/cli.py"]);
+    assert.equal(plan.runtimeName, "python");
+    assert.equal(plan.entrypoint, "pyproject.toml");
+    assert.equal(plan.command[0], "python");
+    assert.equal(plan.command[1], "-c");
+    assert.ok(plan.command[2].includes('importlib.import_module("sample_tool.cli")'));
+    assert.ok(plan.command[2].includes('getattr(_value,"main")'));
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("Python project script dependencies are installed only after network opt-in", () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "ghu-auto-python-deps-"));
+  try {
+    fs.writeFileSync(path.join(directory, "pyproject.toml"), [
+      "[project]",
+      'name = "sample-tool"',
+      "[project.scripts]",
+      'sample-tool = "sample_tool.cli:main"'
+    ].join("\n"));
+    const plan = detectRuntimeCommand(directory, ["pyproject.toml", "src/sample_tool/cli.py"], [], {
+      installDependencies: true
+    });
+    assert.equal(plan.setupCommands[0][0], "python");
+    assert.ok(plan.setupCommands[0].includes("."));
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 });
