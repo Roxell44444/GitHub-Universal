@@ -81,7 +81,6 @@ class MainActivity : ComponentActivity() {
 private enum class AppTab(val title: String, val symbol: String) {
     EXPLORE("Explorar", "⌕"),
     SAVED("Guardadas", "★"),
-    PREPARE("Preparar", "✓"),
     RUN("Ejecutar", "▶")
 }
 
@@ -238,16 +237,6 @@ private fun GitHubUniversalApp() {
                     favorites = favorites,
                     onOpen = ::openRepository,
                     onToggleFavorite = ::toggleFavorite
-                )
-                AppTab.PREPARE -> PrepareScreen(
-                    repository = selected,
-                    inspection = inspection,
-                    analyzing = analyzing,
-                    downloading = downloading,
-                    preparedMessage = preparedMessage,
-                    error = error,
-                    onAnalyze = ::analyzeSelected,
-                    onPrepareFiles = ::prepareSelectedFiles
                 )
                 AppTab.RUN -> RunScreen(repository = selected, inspection = inspection, analyzing = analyzing)
             }
