@@ -189,7 +189,10 @@ export function createRuntimeCommand(
   const runtime = RUNTIMES[runtimeName];
   if (!runtime) throw new Error("Runtime not supported: " + runtimeName);
   const lowerEntry = entrypoint.toLowerCase();
-  if (!EXTENSIONS[runtimeName].some((extension) => lowerEntry.endsWith(extension))) {
+  const hasKnownExtension = EXTENSIONS[runtimeName].some((extension) => lowerEntry.endsWith(extension));
+  const isRubyBinEntrypoint = runtimeName === "ruby" &&
+    /(^|\\/)bin\\/[a-z0-9_.-]+$/.test(lowerEntry);
+  if (!hasKnownExtension && !isRubyBinEntrypoint) {
     throw new Error("Entrypoint extension is incompatible with " + runtimeName);
   }
   if (runtime.requiresManifest) {
