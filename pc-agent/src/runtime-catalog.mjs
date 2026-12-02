@@ -84,8 +84,9 @@ export const RUNTIMES = Object.freeze({
     label: "C / C++",
     image: "gcc:14-bookworm",
     command(entrypoint, args) {
-      if (args.length > 0) throw new Error("La compilación C/C++ inicial no acepta argumentos de programa todavía.");
-      return ["bash", "-lc", 'g++ "$1" -o /tmp/ghu-program && exec /tmp/ghu-program', "ghu", entrypoint];
+      const compiler = entrypoint.toLowerCase().endsWith(".c") ? "gcc" : "g++";
+      const compile = compiler + " " + JSON.stringify(entrypoint) + " -O2 -o /tmp/ghu-program && exec /tmp/ghu-program";
+      return ["bash", "-lc", compile + ' "$@"', "ghu", ...args];
     }
   },
   r: {
@@ -118,6 +119,17 @@ export const RUNTIMES = Object.freeze({
     requiresManifest: ".csproj",
     command(entrypoint, args) {
       return ["dotnet", "run", "--project", entrypoint, "--no-launch-profile", "--", ...args];
+    }
+  },
+  toolbox: {
+    label: "Linux toolchain / Make / CMake",
+    image: "github-universal/toolbox:0.7.0",
+    command(entrypoint, args) {
+      const name = entrypoint.toLowerCase();
+      if (name === "makefile" || name === "makefile") return ["make", ...(args.length ? args : [])];
+      if (name === "cmakelists.txt") return ["bash", "-lc", "cmake -S . -B /tmp/ghu-build && cmake --build /tmp/ghu-build --parallel 2", "ghu", ...args];
+      if (name === "meson.build") return ["bash", "-lc", "meson setup /tmp/ghu-build . && meson compile -C /tmp/ghu-build", "ghu", ...args];
+      return ["bash", "--noprofile", "--norc", entrypoint, ...args];
     }
   },
   wasm: {
@@ -156,6 +168,7 @@ const EXTENSIONS = Object.freeze({
   dart: [".dart"],
   swift: [".swift", "package.swift"],
   dotnet: [".csproj"],
+  toolbox: ["Makefile", "makefile", "run.sh", "start.sh", "cli.sh", "CMakeLists.txt", "meson.build"],
   wasm: [".wasm", ".wat"]
 });
 
@@ -239,6 +252,9 @@ export function createRuntimeCommand(
           ? ["./gradlew", "--no-daemon", "dependencies"]
           : ["gradle", "--no-daemon", "dependencies"]);
         break;
+      case "toolbox":
+        throw new Error("The general Linux toolbox does not install repository-declared dependencies automatically. Use the project's reviewed run target or disable automatic dependency installation.");
+        
       default:
         throw new Error("Automatic dependency preparation is not configured for " + runtimeName + ".");
     }
@@ -305,6 +321,56 @@ export function detectRuntimeCommand(sourceDirectory, trackedPaths, args = [], o
   }
   const wasm = choose([], (value) => /\.(wasm|wat)$/i.test(value));
   if (wasm) return { ...createRuntimeCommand("wasm", wasm, args, manifests, options), runtimeName: "wasm", entrypoint: wasm };
+
+  const makefile = choose(["Makefile", "makefile"], (value) => /(^|\/)makefile$/i.test(value));
+  if (makefile) {
+    const makeText = fs.readFileSync(path.join(sourceDirectory, makefile), "utf8");
+    const hasRunTarget = /^run[ \\t]*:/m.test(makeText);
+    const command = ["make", "-f", makefile, ...(hasRunTarget ? ["run"] : []), ...args];
+    return { image: RUNTIMES.toolbox.image, command, setupCommands: [], runtimeName: "toolbox", entrypoint: makefile };
+  }
+
+  const cmakeFile = choose(["CMakeLists.txt"], (value) => value.toLowerCase().endsWith("/cmakelists.txt"));
+  if (cmakeFile) {
+    const cmakeText = fs.readFileSync(path.join(sourceDirectory, cmakeFile), "utf8");
+    const target = cmakeText.match(/add_executable\\s*\\(\\s*([A-Za-z0-9_.+-]+)/i)?.[1];
+    const commandText = target
+      ? "cmake -S " + JSON.stringify(path.dirname(cmakeFile) || ".") +
+        " -B /tmp/ghu-build && cmake --build /tmp/ghu-build --parallel 2 && exec /tmp/ghu-build/" +
+        JSON.stringify(target) + ' "$@"'
+      : "cmake -S " + JSON.stringify(path.dirname(cmakeFile) || ".") +
+        " -B /tmp/ghu-build && cmake --build /tmp/ghu-build --parallel 2";
+    return {
+      image: RUNTIMES.toolbox.image,
+      command: ["bash", "-lc", commandText, "ghu", ...args],
+      setupCommands: [],
+      runtimeName: "toolbox",
+      entrypoint: cmakeFile
+    };
+  }
+
+  const mesonFile = choose(["meson.build"], (value) => value.toLowerCase().endsWith("/meson.build"));
+  if (mesonFile) {
+    const mesonText = fs.readFileSync(path.join(sourceDirectory, mesonFile), "utf8");
+    const target = mesonText.match(/executable\\s*\\(\\s*['"]([^'"]+)['"]/i)?.[1];
+    const commandText = "meson setup /tmp/ghu-build " + JSON.stringify(path.dirname(mesonFile) || ".") +
+      " && meson compile -C /tmp/ghu-build" +
+      (target ? " && exec /tmp/ghu-build/" + JSON.stringify(target) + ' "$@"' : "");
+    return {
+      image: RUNTIMES.toolbox.image,
+      command: ["bash", "-lc", commandText, "ghu", ...args],
+      setupCommands: [],
+      runtimeName: "toolbox",
+      entrypoint: mesonFile
+    };
+  }
+
+  const runScript = choose(["run.sh", "start.sh", "cli.sh"], (value) =>
+    /(^|\\/)(run|start|cli)\\.sh$/i.test(value)
+  );
+  if (runScript) {
+    return { ...createRuntimeCommand("toolbox", runScript, args, manifests, options), runtimeName: "toolbox", entrypoint: runScript };
+  }
 
   const candidates = [
     ["python", ["main.py", "app.py", "__main__.py"], /\.py$/i],
