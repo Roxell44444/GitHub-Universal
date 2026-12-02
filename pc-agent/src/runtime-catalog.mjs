@@ -25,6 +25,21 @@ export const RUNTIMES = Object.freeze({
         : ["java", entrypoint, ...args];
     }
   },
+  maven: {
+    label: "Java / Maven",
+    image: "maven:3.9-eclipse-temurin-21",
+    command(_entrypoint, args) { return ["mvn", "-q", "exec:java", ...args]; }
+  },
+  gradle: {
+    label: "Java / Gradle",
+    image: "gradle:8.14-jdk21",
+    command(entrypoint, args) {
+      const wrapper = entrypoint.toLowerCase().endsWith("gradlew");
+      return wrapper
+        ? ["./gradlew", "run", "--no-daemon", ...args]
+        : ["gradle", "run", "--no-daemon", ...args];
+    }
+  },
   go: {
     label: "Go",
     image: "golang:1.24-bookworm",
@@ -126,6 +141,8 @@ const EXTENSIONS = Object.freeze({
   python: [".py"],
   node: [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", "package.json"],
   java: [".java", ".jar"],
+  maven: ["pom.xml"],
+  gradle: ["build.gradle", "build.gradle.kts", "gradlew"],
   go: [".go", "go.mod"],
   rust: [".rs", "cargo.toml"],
   php: [".php"],
@@ -212,6 +229,16 @@ export function createRuntimeCommand(
         if (!has("composer.json")) throw new Error("PHP dependency preparation requires composer.json.");
         setupCommands.push(["composer", "install", "--no-interaction", "--no-progress", "--no-scripts"]);
         break;
+      case "maven":
+        if (!has("pom.xml")) throw new Error("Maven dependency preparation requires pom.xml.");
+        setupCommands.push(["mvn", "-q", "dependency:go-offline"]);
+        break;
+      case "gradle":
+        if (!has("build.gradle") && !has("build.gradle.kts")) throw new Error("Gradle dependency preparation requires a build.gradle file.");
+        setupCommands.push(has("gradlew")
+          ? ["./gradlew", "--no-daemon", "dependencies"]
+          : ["gradle", "--no-daemon", "dependencies"]);
+        break;
       default:
         throw new Error("Automatic dependency preparation is not configured for " + runtimeName + ".");
     }
@@ -265,6 +292,11 @@ export function detectRuntimeCommand(sourceDirectory, trackedPaths, args = [], o
   if (has("pubspec.yaml")) {
     const entry = choose(["bin/main.dart", "lib/main.dart", "main.dart"], (value) => /\.dart$/i.test(value));
     if (entry) return { ...createRuntimeCommand("dart", entry, args, manifests, options), runtimeName: "dart", entrypoint: entry };
+  }
+  if (has("pom.xml")) return { ...createRuntimeCommand("maven", "pom.xml", args, manifests, options), runtimeName: "maven", entrypoint: "pom.xml" };
+  if (has("gradlew") || has("build.gradle") || has("build.gradle.kts")) {
+    const gradleEntry = has("gradlew") ? "gradlew" : (has("build.gradle.kts") ? "build.gradle.kts" : "build.gradle");
+    return { ...createRuntimeCommand("gradle", gradleEntry, args, manifests, options), runtimeName: "gradle", entrypoint: gradleEntry };
   }
   if (has("Package.swift")) return { ...createRuntimeCommand("swift", "Package.swift", args, manifests, options), runtimeName: "swift", entrypoint: "Package.swift" };
   if (has("Project.toml")) {
