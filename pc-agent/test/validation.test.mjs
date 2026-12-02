@@ -230,14 +230,22 @@ test("automatic runner selects npm start from package.json without asking the ph
 });
 
 test("automatic runner finds Python CLI entrypoints and prepares dependencies only when requested", () => {
-  const plan = detectRuntimeCommand("/tmp/ghu-project", [
-    "pyproject.toml", "requirements.txt", "src/main.py"
-  ], [], { installDependencies: true });
-  assert.equal(plan.runtimeName, "python");
-  assert.equal(plan.entrypoint, "src/main.py");
-  assert.deepEqual(plan.setupCommands[0].slice(0, 5), [
-    "python", "-m", "pip", "install", "--disable-pip-version-check"
-  ]);
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "ghu-auto-python-entry-"));
+  try {
+    fs.writeFileSync(path.join(directory, "pyproject.toml"), "[project]\nname='sample'\n");
+    fs.writeFileSync(path.join(directory, "requirements.txt"), "requests==2.32.0\n");
+    fs.writeFileSync(path.join(directory, "src", "main.py"), "print('ok')\n");
+    const plan = detectRuntimeCommand(directory, [
+      "pyproject.toml", "requirements.txt", "src/main.py"
+    ], [], { installDependencies: true });
+    assert.equal(plan.runtimeName, "python");
+    assert.equal(plan.entrypoint, "src/main.py");
+    assert.deepEqual(plan.setupCommands[0].slice(0, 5), [
+      "python", "-m", "pip", "install", "--disable-pip-version-check"
+    ]);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 
@@ -298,7 +306,8 @@ test("C and C++ runners compile with their respective compiler and pass args", (
   const c = createRuntimeCommand("cpp", "main.c", ["--version"]);
   const cpp = createRuntimeCommand("cpp", "main.cpp", ["--help"]);
   assert.ok(c.command.join(" ").includes("gcc"));
-  assert.ok(c.command.join(" ").includes("g++"));
+  assert.ok(cpp.command.join(" ").includes("g++"));
+  assert.ok(!c.command.join(" ").includes("g++"));
   assert.deepEqual(c.command.slice(-2), ["ghu", "--version"]);
   assert.deepEqual(cpp.command.slice(-2), ["ghu", "--help"]);
 });
