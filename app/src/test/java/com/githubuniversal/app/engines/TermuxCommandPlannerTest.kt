@@ -34,6 +34,10 @@ class TermuxCommandPlannerTest {
         assertTrue(script.contains("go mod download"))
         assertTrue(script.contains("cargo run --"))
         assertTrue(script.contains("cmake --build"))
+        assertTrue(script.contains("case \"$entry\" in"))
+        assertTrue(script.contains("cd \"$destination\""))
+        assertTrue(script.contains("npm start -- \"$@\""))
+        assertTrue(script.contains("if [ -n \"$executable\" ]"))
         assertTrue(command.arguments.takeLast(3) == listOf("ghu", "--config", "my config.json"))
         assertTrue(command.description.contains("no es un entorno aislado"))
     }
