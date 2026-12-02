@@ -68,8 +68,9 @@ export function createReleaseRuntime(selected, args = []) {
     "rm -rf /tmp/ghu-release",
     "mkdir -p /tmp/ghu-release",
     extract,
-    "candidate=\"$(find /tmp/ghu-release -type f -perm /111 ! -name '*.so*' ! -name '*.dll' ! -name '*.dylib' -print | sort | head -n 1)\"",
+    "candidate=\"$(find /tmp/ghu-release -type f ! -name '*.so*' ! -name '*.dll' ! -name '*.dylib' -print0 | while IFS= read -r -d '' file; do kind=\"$(file -b \"$file\")\"; case \"$kind\" in *executable*|*script*) printf '%s\\n' \"$file\"; break ;; esac; done)\"",
     "if [ -z \"$candidate\" ]; then echo 'No executable file was found in the selected release archive.' >&2; exit 24; fi",
+    "chmod u+x \"$candidate\"",
     "exec \"$candidate\" \"$@\"" 
   ].join("\n");
   return {
