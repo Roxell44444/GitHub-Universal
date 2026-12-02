@@ -68,7 +68,8 @@ object ExecutionEngineRegistry {
 object TermuxCommandPlanner {
     private const val TERMUX_BASH = "/data/data/com.termux/files/usr/bin/bash"
     private const val TERMUX_PKG = "/data/data/com.termux/files/usr/bin/pkg"
-    private const val TERMUX_HOME = "~/GitHubUniversal"
+    private const val TERMUX_USER_HOME = "/data/data/com.termux/files/home"
+    private const val TERMUX_HOME = "/data/data/com.termux/files/home/GitHubUniversal"
 
     private val repoPart = Regex("^[A-Za-z0-9_.-]{1,100}$")
     private val shaPattern = Regex("^[a-fA-F0-9]{40}$")
@@ -109,7 +110,7 @@ object TermuxCommandPlanner {
         return TermuxCommandSpec(
             executablePath = TERMUX_BASH,
             arguments = listOf("-lc", script),
-            workingDirectory = "~/",
+            workingDirectory = TERMUX_USER_HOME,
             label = "Preparar " + fullName,
             description = "Descarga el commit " + commitSha + " en Termux, extrae sus archivos y no ejecuta scripts."
         )
