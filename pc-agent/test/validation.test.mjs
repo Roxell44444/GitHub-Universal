@@ -239,3 +239,16 @@ test("automatic runner finds Python CLI entrypoints and prepares dependencies on
     "python", "-m", "pip", "install", "--disable-pip-version-check"
   ]);
 });
+
+
+test("automatic runner selects Maven and Gradle build systems", () => {
+  const maven = detectRuntimeCommand("/tmp/ghu-project", ["pom.xml", "src/main/java/Main.java"]);
+  assert.equal(maven.runtimeName, "maven");
+  assert.deepEqual(maven.command, ["mvn", "-q", "exec:java"]);
+
+  const gradle = detectRuntimeCommand("/tmp/ghu-project", [
+    "settings.gradle.kts", "build.gradle.kts", "gradlew", "src/main/java/Main.java"
+  ]);
+  assert.equal(gradle.runtimeName, "gradle");
+  assert.deepEqual(gradle.command, ["./gradlew", "run", "--no-daemon"]);
+});
