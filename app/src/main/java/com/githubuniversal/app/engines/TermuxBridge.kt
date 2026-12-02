@@ -286,16 +286,33 @@ object TermuxCommandPlanner {
             elif [ -f main.lua ]; then
               pkg install -y lua
               lua main.lua "$@"
-            elif [ -f main.c ] || [ -f main.cpp ] || [ -f main.cc ]; then
+            elif [ -f main.c ]; then
               pkg install -y clang
-              if [ -f main.c ]; then clang main.c -O2 -o .ghu-tool
-              else clang++ "${'
-        """.trimIndent()
+              clang main.c -O2 -o .ghu-tool
+              ./.ghu-tool "$@"
+            elif [ -f main.cpp ]; then
+              pkg install -y clang
+              clang++ main.cpp -O2 -o .ghu-tool
+              ./.ghu-tool "$@"
+            elif [ -f main.cc ]; then
+              pkg install -y clang
+              clang++ main.cc -O2 -o .ghu-tool
+              ./.ghu-tool "$@"
+            elif [ -f Main.java ]; then
+              pkg install -y openjdk-21
+              java Main.java "$@"
+            elif [ -f cli.sh ]; then
+              bash cli.sh "$@"
+            else
+              echo "No se encontró un inicio automático compatible con Termux. Prueba el ejecutor del PC." >&2
+              exit 25
+            fi
+                """.trimIndent()
 
         return TermuxCommandSpec(
             executablePath = TERMUX_BASH,
             arguments = listOf("-lc", script, "ghu") + args,
-            workingDirectory = "~/",
+            workingDirectory = TERMUX_USER_HOME,
             label = "Ejecutar automáticamente · $fullName",
             description = "Descarga el commit fijado, instala los runtimes y dependencias detectados y ejecuta la herramienta en Termux. El código tendrá acceso a los archivos y permisos disponibles para Termux; no es un entorno aislado."
         )
