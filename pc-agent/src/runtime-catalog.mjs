@@ -67,7 +67,9 @@ export const RUNTIMES = Object.freeze({
   ruby: {
     label: "Ruby",
     image: "ruby:3.4-slim",
-    command(entrypoint, args) { return ["ruby", entrypoint, ...args]; }
+    command(entrypoint, args) {
+      return ["bundle", "exec", "ruby", entrypoint, ...args];
+    }
   },
   perl: {
     label: "Perl",
@@ -101,7 +103,7 @@ export const RUNTIMES = Object.freeze({
   julia: {
     label: "Julia",
     image: "julia:1.13.4-bookworm",
-    command(entrypoint, args) { return ["julia", "--startup-file=no", entrypoint, ...args]; }
+    command(entrypoint, args) { return ["julia", "--project=.", "--startup-file=no", entrypoint, ...args]; }
   },
   dart: {
     label: "Dart",
@@ -211,9 +213,15 @@ export function createRuntimeCommand(
         break;
       case "node":
         if (!has("package.json")) throw new Error("Node dependency preparation requires package.json.");
-        setupCommands.push(has("package-lock.json") || has("npm-shrinkwrap.json")
-          ? ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]
-          : ["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund"]);
+        if (has("pnpm-lock.yaml")) {
+          setupCommands.push(["corepack", "pnpm", "install", "--ignore-scripts"]);
+        } else if (has("yarn.lock")) {
+          setupCommands.push(["corepack", "yarn", "install", "--ignore-scripts"]);
+        } else {
+          setupCommands.push(has("package-lock.json") || has("npm-shrinkwrap.json")
+            ? ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]
+            : ["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund"]);
+        }
         break;
       case "go":
         if (!has("go.mod")) throw new Error("Go dependency preparation requires go.mod.");
@@ -225,7 +233,8 @@ export function createRuntimeCommand(
         break;
       case "ruby":
         if (!has("Gemfile")) throw new Error("Ruby dependency preparation requires Gemfile.");
-        setupCommands.push(["bundle", "install", "--path", "/tmp/bundle", "--jobs", "4", "--retry", "2"]);
+        setupCommands.push(["bundle", "config", "set", "path", "/tmp/bundle"]);
+        setupCommands.push(["bundle", "install", "--jobs", "4", "--retry", "2"]);
         break;
       case "dart":
         if (!has("pubspec.yaml")) throw new Error("Dart dependency preparation requires pubspec.yaml.");
