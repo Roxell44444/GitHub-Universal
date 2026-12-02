@@ -6,9 +6,12 @@ import https from "node:https";
 import { spawn, spawnSync } from "node:child_process";
 import { X509Certificate } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 
 import { validateJobRequest } from "./validation.mjs";
 import { RUNTIMES, createRuntimeCommand, detectRuntimeCommand, buildDockerArgs } from "./runtime-catalog.mjs";
+import { selectLinuxReleaseAsset, createReleaseRuntime } from "./release-assets.mjs";
 import {
   collectChangedArtifacts,
   hashSourceTree,
@@ -220,6 +223,76 @@ function runLimited(command, args, options = {}) {
   });
 }
 
+async function fetchLatestRelease(repo) {
+  const response = await fetch("https://api.github.com/repos/" + repo + "/releases/latest", {
+    headers: {
+      "accept": "application/vnd.github+json",
+      "user-agent": "GitHub-Universal-PC-Agent/" + VERSION,
+      "x-github-api-version": "2022-11-28"
+    },
+    signal: AbortSignal.timeout(20_000)
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    throw new Error("GitHub release lookup failed with HTTP " + response.status + ".");
+  }
+  const release = await response.json();
+  if (!release || typeof release.tag_name !== "string" || !Array.isArray(release.assets)) {
+    return null;
+  }
+  return release;
+}
+
+function dockerLinuxArchitecture() {
+  const result = spawnSync("docker", [
+    "info", "--format", "{{.OSType}} {{.Architecture}}"
+  ], { encoding: "utf8", windowsHide: true, timeout: 30_000 });
+  if (result.status !== 0) return null;
+  const parts = String(result.stdout || "").trim().toLowerCase().split(/\\s+/);
+  return parts.length === 2 && parts[0] === "linux" ? parts[1] : null;
+}
+
+async function sha256File(filePath) {
+  const digest = crypto.createHash("sha256");
+  for await (const chunk of fs.createReadStream(filePath)) digest.update(chunk);
+  return digest.digest("hex");
+}
+
+async function downloadReleaseAsset(asset, destination) {
+  const url = new URL(asset.browser_download_url);
+  if (url.protocol !== "https:" || url.hostname !== "github.com") {
+    throw new Error("The selected release asset is not hosted on GitHub HTTPS.");
+  }
+  if (!Number.isFinite(asset.size) || asset.size <= 0 || asset.size > 128 * 1024 * 1024) {
+    throw new Error("The selected release asset exceeds the 128 MiB download limit.");
+  }
+  const response = await fetch(url, {
+    headers: { "user-agent": "GitHub-Universal-PC-Agent/" + VERSION },
+    signal: AbortSignal.timeout(600_000)
+  });
+  if (!response.ok || !response.body) {
+    throw new Error("GitHub release asset download failed with HTTP " + response.status + ".");
+  }
+  const declaredLength = Number(response.headers.get("content-length") || 0);
+  if (declaredLength > 128 * 1024 * 1024) {
+    throw new Error("GitHub release asset exceeds the download limit.");
+  }
+  await pipeline(
+    Readable.fromWeb(response.body),
+    fs.createWriteStream(destination, { flags: "wx", mode: 0o600 })
+  );
+  const stat = fs.statSync(destination);
+  if (stat.size !== asset.size || stat.size > 128 * 1024 * 1024) {
+    throw new Error("Downloaded release asset size does not match GitHub metadata.");
+  }
+  const sha256 = await sha256File(destination);
+  if (typeof asset.digest === "string" && asset.digest.startsWith("sha256:") &&
+      asset.digest.slice(7).toLowerCase() !== sha256) {
+    throw new Error("GitHub release asset SHA-256 verification failed.");
+  }
+  return sha256;
+}
+
 function publicJob(job) {
   return {
     id: job.id,
@@ -238,7 +311,8 @@ function publicJob(job) {
     stderr: job.stderr,
     error: job.error || null,
     artifacts: job.artifacts || [],
-    artifactsTruncated: Boolean(job.artifactsTruncated)
+    artifactsTruncated: Boolean(job.artifactsTruncated),
+    release: job.release || null
   };
 }
 
@@ -402,17 +476,48 @@ class JobManager {
       if (trackedPaths.some((entry) => entry.toLowerCase().endsWith(".csproj"))) {
         manifestNames.push(".csproj");
       }
-      const runtime = request.runtime === "auto"
-        ? detectRuntimeCommand(sourceDirectory, trackedPaths, request.args, {
+      let runtime;
+      if (request.runtime === "auto") {
+        try {
+          runtime = detectRuntimeCommand(sourceDirectory, trackedPaths, request.args, {
             installDependencies: request.installDependencies
-          })
-        : createRuntimeCommand(
-            request.runtime,
-            request.entrypoint,
-            request.args,
-            manifestNames,
-            { installDependencies: request.installDependencies }
-          );
+          });
+        } catch (detectionError) {
+          const architecture = dockerLinuxArchitecture();
+          const release = architecture ? await fetchLatestRelease(request.repo) : null;
+          const selectedAsset = release
+            ? selectLinuxReleaseAsset(release.assets, architecture)
+            : null;
+          if (!release || !selectedAsset) {
+            throw new Error(
+              String(detectionError?.message || detectionError) +
+              (architecture
+                ? " No matching Linux binary was found in the latest GitHub Release for " + architecture + "."
+                : " A Linux Docker environment is required for automatic release fallback.")
+            );
+          }
+          const assetPath = path.join(sourceDirectory, ".github-universal-release-asset");
+          const assetSha256 = await downloadReleaseAsset(selectedAsset.asset, assetPath);
+          const kind = selectedAsset.kind;
+          try { fs.chmodSync(assetPath, kind === "binary" ? 0o755 : 0o644); } catch {}
+          baseline.hashes.set(".github-universal-release-asset", assetSha256);
+          baseline.totalBytes += fs.statSync(assetPath).size;
+          job.release = {
+            tag: release.tag_name,
+            asset: selectedAsset.asset.name,
+            sha256: assetSha256
+          };
+          runtime = createReleaseRuntime(selectedAsset, request.args);
+        }
+      } else {
+        runtime = createRuntimeCommand(
+          request.runtime,
+          request.entrypoint,
+          request.args,
+          manifestNames,
+          { installDependencies: request.installDependencies }
+        );
+      }
       job.runtime = runtime.runtimeName || request.runtime;
       job.entrypoint = runtime.entrypoint || request.entrypoint;
       await this.ensureImage(runtime.image, job);
