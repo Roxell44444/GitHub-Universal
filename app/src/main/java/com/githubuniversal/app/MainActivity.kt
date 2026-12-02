@@ -670,6 +670,33 @@ private fun RunScreen(
         }
     }
 
+    fun executeAutomatically() {
+        val selectedRepository = repository ?: return
+        val selectedInspection = inspection ?: return
+        val parsedArguments = try {
+            CommandArgumentParser.parse(remoteArguments)
+        } catch (exception: Exception) {
+            notice = exception.message ?: "Los parámetros no tienen un formato válido."
+            return
+        }
+
+        if (remoteConnected && remoteConfig != null) {
+            remoteConfirmation = true
+        } else if (termuxStatus.readyForCommands) {
+            try {
+                confirmation = TermuxCommandPlanner.runRepositoryAutomatically(
+                    selectedRepository.fullName,
+                    selectedInspection.commitSha,
+                    parsedArguments
+                )
+            } catch (exception: Exception) {
+                notice = exception.message ?: "No se pudo preparar la ejecución local."
+            }
+        } else {
+            notice = "Conecta un PC con el agente de GitHub Universal o instala Termux y concede el permiso de ejecución para iniciar esta herramienta."
+        }
+    }
+
     fun refreshRemoteJob(cancel: Boolean = false) {
         val config = remoteConfig ?: return
         val currentJob = remoteJob ?: return
@@ -821,21 +848,20 @@ private fun RunScreen(
                         minLines = 1,
                         maxLines = 3
                     )
-                    Button(
-                        onClick = {
-                            try {
-                                confirmation = TermuxCommandPlanner.runRepositoryAutomatically(
-                                    repository.fullName,
-                                    inspection.commitSha,
-                                    CommandArgumentParser.parse(remoteArguments)
-                                )
-                            } catch (exception: Exception) {
-                                notice = exception.message
-                            }
+                    Text(
+                        when {
+                            remoteConnected -> "Se ejecutará en el PC conectado."
+                            termuxStatus.readyForCommands -> "Se ejecutará en este teléfono."
+                            else -> "Conecta un PC o prepara Termux para ejecutar."
                         },
-                        enabled = termuxStatus.readyForCommands && !remoteBusy
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = ::executeAutomatically,
+                        enabled = !remoteBusy && !analyzing
                     ) {
-                        Text("Ejecutar automáticamente en este teléfono")
+                        Text(if (remoteBusy) "Preparando ejecución…" else "Ejecutar herramienta")
                     }
 
                     if (remoteConnected) {
@@ -876,12 +902,6 @@ private fun RunScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                        }
-                        Button(
-                            onClick = { remoteConfirmation = true },
-                            enabled = !remoteBusy
-                        ) {
-                            Text("Ejecutar herramienta automáticamente")
                         }
                         if (remoteJob != null) {
                             Text("Trabajo: " + remoteJob!!.id.take(8) + " · " + remoteJob!!.status,
