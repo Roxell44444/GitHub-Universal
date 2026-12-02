@@ -507,12 +507,18 @@ class JobManager {
     });
     if (check.status === 0) return;
     job.status = "preparing";
-    if (image.startsWith("github-universal/wasmtime:")) {
+    if (image.startsWith("github-universal/")) {
       const agentDirectory = path.dirname(fileURLToPath(import.meta.url));
-      const dockerfile = path.join(agentDirectory, "..", "docker", "wasmtime.Dockerfile");
+      const dockerFilename = image.startsWith("github-universal/wasmtime:")
+        ? "wasmtime.Dockerfile"
+        : image.startsWith("github-universal/toolbox:")
+          ? "toolbox.Dockerfile"
+          : null;
+      if (!dockerFilename) throw new Error("No local build recipe is registered for image " + image);
+      const dockerfile = path.join(agentDirectory, "..", "docker", dockerFilename);
       await runLimited("docker", [
         "build", "--pull", "--file", dockerfile, "--tag", image, path.dirname(dockerfile)
-      ], { timeoutMs: 600_000, maxChars: 24 * 1024 });
+      ], { timeoutMs: 900_000, maxChars: 24 * 1024 });
     } else {
       await runLimited("docker", ["pull", image], { timeoutMs: 300_000, maxChars: 24 * 1024 });
     }
