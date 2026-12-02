@@ -397,7 +397,7 @@ export function detectRuntimeCommand(sourceDirectory, trackedPaths, args = [], o
   }
 
   const runScript = choose(["run.sh", "start.sh", "cli.sh"], (value) =>
-    /(^|\\/)(run|start|cli)\\.sh$/i.test(value)
+    /(^|\/)(run|start|cli)\.sh$/i.test(value)
   );
   if (runScript) {
     return { ...createRuntimeCommand("toolbox", runScript, args, manifests, options), runtimeName: "toolbox", entrypoint: runScript };
