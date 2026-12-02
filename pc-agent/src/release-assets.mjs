@@ -12,6 +12,7 @@ function releaseAssetKind(name) {
   if (/\.(tar\.gz|tgz)$/.test(lower)) return "tar-gz";
   if (/\.tar\.xz$/.test(lower)) return "tar-xz";
   if (/\.tar$/.test(lower)) return "tar";
+  if (/\.zip$/.test(lower)) return "zip";
   if (/\.bin$/.test(lower) || !path.extname(lower)) return "binary";
   return null;
 }
