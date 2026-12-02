@@ -252,3 +252,53 @@ test("automatic runner selects Maven and Gradle build systems", () => {
   assert.equal(gradle.runtimeName, "gradle");
   assert.deepEqual(gradle.command, ["./gradlew", "run", "--no-daemon"]);
 });
+
+
+test("automatic runner detects a Makefile run target in a general Linux toolbox", () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "ghu-auto-make-"));
+  try {
+    fs.writeFileSync(path.join(directory, "Makefile"), "all:\\n\\techo build\\nrun:\\n\\t./tool --version\\n");
+    const plan = detectRuntimeCommand(directory, ["Makefile"]);
+    assert.equal(plan.runtimeName, "toolbox");
+    assert.equal(plan.entrypoint, "Makefile");
+    assert.deepEqual(plan.command, ["make", "-f", "Makefile", "run"]);
+    assert.equal(plan.image, "github-universal/toolbox:0.7.0");
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("automatic runner supports generic run scripts without trying install scripts", () => {
+  const plan = detectRuntimeCommand("/tmp/ghu-project", ["README.md", "run.sh", "install.sh"]);
+  assert.equal(plan.runtimeName, "toolbox");
+  assert.equal(plan.entrypoint, "run.sh");
+  assert.deepEqual(plan.command, ["bash", "--noprofile", "--norc", "run.sh"]);
+});
+
+test("automatic runner builds and launches a CMake executable in the toolbox", () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "ghu-auto-cmake-"));
+  try {
+    fs.writeFileSync(path.join(directory, "CMakeLists.txt"), [
+      "cmake_minimum_required(VERSION 3.16)",
+      "project(sample)",
+      "add_executable(sample src/main.cpp)"
+    ].join("\\n"));
+    const plan = detectRuntimeCommand(directory, ["CMakeLists.txt", "src/main.cpp"], ["--help"]);
+    assert.equal(plan.runtimeName, "toolbox");
+    assert.equal(plan.entrypoint, "CMakeLists.txt");
+    assert.equal(plan.image, "github-universal/toolbox:0.7.0");
+    assert.ok(plan.command.join(" ").includes("cmake --build /tmp/ghu-build"));
+    assert.ok(plan.command.join(" ").includes("/tmp/ghu-build/\\\"sample\\\""));
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("C and C++ runners compile with their respective compiler and pass args", () => {
+  const c = createRuntimeCommand("cpp", "main.c", ["--version"]);
+  const cpp = createRuntimeCommand("cpp", "main.cpp", ["--help"]);
+  assert.ok(c.command.join(" ").includes("gcc"));
+  assert.ok(c.command.join(" ").includes("g++"));
+  assert.deepEqual(c.command.slice(-2), ["ghu", "--version"]);
+  assert.deepEqual(cpp.command.slice(-2), ["ghu", "--help"]);
+});
