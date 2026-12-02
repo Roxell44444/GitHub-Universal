@@ -40,7 +40,7 @@ test("selects only the matching Linux release asset and ignores Windows/macOS/ch
 
 test("rejects unknown architectures, unsupported packages and oversized release assets", () => {
   assert.equal(selectLinuxReleaseAsset([asset("tool_linux_amd64.tar.gz")], "armv7"), null);
-  assert.equal(selectLinuxReleaseAsset([asset("tool_linux_amd64.zip")], "amd64"), null);
+  assert.equal(selectLinuxReleaseAsset([asset("tool_linux_amd64.rar")], "amd64"), null);
   assert.equal(selectLinuxReleaseAsset([asset("tool_linux_amd64.tar.gz", 200 * 1024 * 1024)], "amd64"), null);
 });
 
@@ -61,4 +61,15 @@ test("extracts tar release assets inside the toolbox container before executing"
   assert.ok(script.includes("tar --no-same-owner --no-same-permissions -xzf"));
   assert.ok(script.includes("find /tmp/ghu-release -type f -perm /111"));
   assert.deepEqual(runtime.command.slice(-2), ["ghu", "--version"]);
+});
+
+test("selects and extracts ZIP release packages without assuming executable permission bits", () => {
+  const selected = selectLinuxReleaseAsset([asset("tool_linux_amd64.zip")], "amd64");
+  assert.equal(selected.kind, "zip");
+  const runtime = createReleaseRuntime(selected, ["--help"]);
+  const script = runtime.command[2];
+  assert.ok(script.includes("unzip -q"));
+  assert.ok(script.includes("file -b"));
+  assert.ok(script.includes("chmod u+x"));
+  assert.deepEqual(runtime.command.slice(-2), ["ghu", "--help"]);
 });
