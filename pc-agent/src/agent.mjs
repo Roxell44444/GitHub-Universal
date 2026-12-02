@@ -8,7 +8,7 @@ import { X509Certificate } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 import { validateJobRequest } from "./validation.mjs";
-import { RUNTIMES, createRuntimeCommand, buildDockerArgs } from "./runtime-catalog.mjs";
+import { RUNTIMES, createRuntimeCommand, detectRuntimeCommand, buildDockerArgs } from "./runtime-catalog.mjs";
 import {
   collectChangedArtifacts,
   hashSourceTree,
@@ -225,8 +225,8 @@ function publicJob(job) {
     id: job.id,
     repo: job.request.repo,
     sha: job.request.sha,
-    runtime: job.request.runtime,
-    entrypoint: job.request.entrypoint,
+    runtime: job.runtime || job.request.runtime,
+    entrypoint: job.entrypoint || job.request.entrypoint,
     status: job.status,
     createdAt: job.createdAt,
     startedAt: job.startedAt || null,
@@ -381,13 +381,19 @@ class JobManager {
       if (trackedPaths.some((entry) => entry.toLowerCase().endsWith(".csproj"))) {
         manifestNames.push(".csproj");
       }
-      const runtime = createRuntimeCommand(
-        request.runtime,
-        request.entrypoint,
-        request.args,
-        manifestNames,
-        { installDependencies: request.installDependencies }
-      );
+      const runtime = request.runtime === "auto"
+        ? detectRuntimeCommand(sourceDirectory, trackedPaths, request.args, {
+            installDependencies: request.installDependencies
+          })
+        : createRuntimeCommand(
+            request.runtime,
+            request.entrypoint,
+            request.args,
+            manifestNames,
+            { installDependencies: request.installDependencies }
+          );
+      job.runtime = runtime.runtimeName || request.runtime;
+      job.entrypoint = runtime.entrypoint || request.entrypoint;
       await this.ensureImage(runtime.image, job);
       if (job.cancelled) return;
 
