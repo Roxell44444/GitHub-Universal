@@ -1,4 +1,4 @@
-# GitHub Universal — Android 0.7.x
+# GitHub Universal — Android 0.8.x
 
 GitHub Universal es una plataforma Android orientada a **ejecutar herramientas y proyectos de GitHub**. El usuario selecciona un repositorio y la aplicación fija una versión exacta del código; después el agente del PC detecta el sistema de inicio y prepara el entorno de ejecución sin exigir que el usuario elija manualmente lenguaje, runtime o archivo principal. El catálogo y el diagnóstico son internos: la experiencia principal es ejecutar, ver la salida y recuperar los archivos generados.
 
