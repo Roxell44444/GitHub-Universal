@@ -55,7 +55,6 @@ import com.githubuniversal.app.data.GitHubRepository
 import com.githubuniversal.app.data.RepositoryArchiveManager
 import com.githubuniversal.app.data.RepositoryInspection
 import com.githubuniversal.app.device.DeviceProbe
-import com.githubuniversal.app.engines.ExecutionEngineRegistry
 import com.githubuniversal.app.engines.TermuxBridge
 import com.githubuniversal.app.engines.TermuxCommandPlanner
 import com.githubuniversal.app.engines.TermuxCommandSpec
@@ -498,7 +497,6 @@ private fun RunScreen(
     var remoteConnected by remember { mutableStateOf(false) }
     var remoteBusy by remember { mutableStateOf(false) }
     var remoteMessage by remember { mutableStateOf<String?>(null) }
-    var remoteEngines by remember { mutableStateOf(emptyList<String>()) }
     var remoteAllowNetwork by rememberSaveable { mutableStateOf(false) }
     var remoteInstallDependencies by rememberSaveable { mutableStateOf(false) }
     var remoteConfirmation by remember { mutableStateOf(false) }
@@ -569,7 +567,6 @@ private fun RunScreen(
                 RemoteAgentStore.save(context, config)
                 val health = RemoteAgentClient.health(config)
                 check(health.ok) { "El agente del PC no respondió correctamente." }
-                remoteEngines = RemoteAgentClient.engines(config)
                 remoteConfig = config
                 remoteConnected = true
                 remoteEndpoint = config.endpoint
@@ -808,7 +805,6 @@ private fun RunScreen(
                 }
                 if (remoteConnected) {
                     Text("PC conectado", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                    Text(remoteEngines.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                 }
                 if (remoteMessage != null) {
                     Text(remoteMessage ?: "", style = MaterialTheme.typography.bodySmall,
@@ -989,11 +985,6 @@ private fun RunScreen(
                                 }
                             }
                         }
-                    } else if (remoteConnected) {
-                        Text(
-                            "El agente está conectado. Al pulsar ejecutar intentará detectar automáticamente el sistema de inicio del proyecto.",
-                            style = MaterialTheme.typography.bodySmall
-                        )
                     }
                 }
             }
@@ -1007,16 +998,6 @@ private fun RunScreen(
             }
         }
 
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text("Límites reales de compatibilidad", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("Windows/macOS y programas con interfaz gráfica necesitan su sistema de escritorio. CUDA necesita una GPU y controladores compatibles. Docker completo y módulos de kernel no se convierten en funciones Android mediante una descarga.")
-                Text(
-                    "El agente de PC ejecuta CLI compatibles dentro de Docker endurecido; no ejecuta aplicaciones GUI ni proporciona GPU por defecto.",
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
     }
 
     if (confirmation != null) {
