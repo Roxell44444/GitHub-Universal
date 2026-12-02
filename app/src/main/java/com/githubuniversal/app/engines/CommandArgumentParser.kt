@@ -3,6 +3,7 @@ package com.githubuniversal.app.engines
 object CommandArgumentParser {
     fun parse(raw: String): List<String> {
         require(raw.length <= 8192) { "Los parámetros superan el límite permitido." }
+        require(!raw.contains('\u0000')) { "Los parámetros no pueden contener caracteres nulos." }
         val result = mutableListOf<String>()
         val current = StringBuilder()
         var quote: Char? = null
@@ -20,7 +21,11 @@ object CommandArgumentParser {
 
         raw.forEach { char ->
             if (escaped) {
-                current.append(char)
+                if (char.isWhitespace() || char == '"' || char == '\'' || char == '\\') {
+                    current.append(char)
+                } else {
+                    current.append('\\').append(char)
+                }
                 tokenStarted = true
                 escaped = false
             } else if (char == '\\') {
@@ -44,7 +49,7 @@ object CommandArgumentParser {
                 }
             }
         }
-        require(!escaped) { "Falta un carácter después de la barra invertida final." }
+        if (escaped) current.append('\\')
         require(quote == null) { "Hay comillas sin cerrar en los parámetros." }
         finishToken()
         return result
