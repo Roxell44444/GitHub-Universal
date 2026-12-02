@@ -31,7 +31,7 @@ export function selectLinuxReleaseAsset(assets, architecture) {
         ? /(^|[._-])(amd64|x86_64|x64)([._-]|$)/.test(name)
         : /(^|[._-])(arm64|aarch64)([._-]|$)/.test(name);
       const excluded = /(checksum|checksums|sha256|\.sig$|\.asc$|sbom|source|darwin|macos|windows|\.deb$|\.rpm$|\.appimage$)/.test(name);
-      const priority = ({ "tar.gz": 0, "tar-xz": 1, tar: 2, binary: 3 })[kind] ?? 99;
+      const priority = ({ "tar.gz": 0, "tar-xz": 1, tar: 2, zip: 3, binary: 4 })[kind] ?? 99;
       return { asset, kind, linux, cpu, excluded, priority };
     })
     .filter((item) => item.kind && item.linux && item.cpu && !item.excluded)
@@ -55,16 +55,18 @@ export function createReleaseRuntime(selected, args = []) {
     };
   }
 
-  const extract = selected.kind === "tar-gz"
-    ? "tar --no-same-owner --no-same-permissions -xzf " + archive
-    : selected.kind === "tar-xz"
-      ? "tar --no-same-owner --no-same-permissions -xJf " + archive
-      : "tar --no-same-owner --no-same-permissions -xf " + archive;
+  const extract = selected.kind === "zip"
+    ? "unzip -q " + archive + " -d /tmp/ghu-release"
+    : selected.kind === "tar-gz"
+      ? "tar --no-same-owner --no-same-permissions -xzf " + archive + " -C /tmp/ghu-release"
+      : selected.kind === "tar-xz"
+        ? "tar --no-same-owner --no-same-permissions -xJf " + archive + " -C /tmp/ghu-release"
+        : "tar --no-same-owner --no-same-permissions -xf " + archive + " -C /tmp/ghu-release";
   const script = [
     "set -eu",
     "rm -rf /tmp/ghu-release",
     "mkdir -p /tmp/ghu-release",
-    extract + " -C /tmp/ghu-release",
+    extract,
     "candidate=\"$(find /tmp/ghu-release -type f -perm /111 ! -name '*.so*' ! -name '*.dll' ! -name '*.dylib' -print | sort | head -n 1)\"",
     "if [ -z \"$candidate\" ]; then echo 'No executable file was found in the selected release archive.' >&2; exit 24; fi",
     "exec \"$candidate\" \"$@\"" 
