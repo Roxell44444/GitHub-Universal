@@ -6,7 +6,7 @@ import https from "node:https";
 import { spawn, spawnSync } from "node:child_process";
 import { X509Certificate } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { Readable } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 import { validateJobRequest } from "./validation.mjs";
@@ -273,12 +273,34 @@ async function downloadReleaseAsset(asset, destination) {
   if (!response.ok || !response.body) {
     throw new Error("GitHub release asset download failed with HTTP " + response.status + ".");
   }
-  const declaredLength = Number(response.headers.get("content-length") || 0);
-  if (declaredLength > 128 * 1024 * 1024) {
-    throw new Error("GitHub release asset exceeds the download limit.");
+  const finalUrl = new URL(response.url || url.href);
+  const allowedHosts = new Set([
+    "github.com",
+    "release-assets.githubusercontent.com",
+    "objects.githubusercontent.com",
+    "github-releases.githubusercontent.com"
+  ]);
+  if (finalUrl.protocol !== "https:" || !allowedHosts.has(finalUrl.hostname)) {
+    throw new Error("GitHub redirected the release asset to an untrusted host.");
   }
+  const declaredLength = Number(response.headers.get("content-length") || 0);
+  if (declaredLength > 128 * 1024 * 1024 || declaredLength > asset.size) {
+    throw new Error("GitHub release asset exceeds its declared size limit.");
+  }
+  let downloadedBytes = 0;
+  const sizeGuard = new Transform({
+    transform(chunk, _encoding, callback) {
+      downloadedBytes += chunk.length;
+      if (downloadedBytes > asset.size || downloadedBytes > 128 * 1024 * 1024) {
+        callback(new Error("GitHub release asset exceeded the declared download size."));
+      } else {
+        callback(null, chunk);
+      }
+    }
+  });
   await pipeline(
     Readable.fromWeb(response.body),
+    sizeGuard,
     fs.createWriteStream(destination, { flags: "wx", mode: 0o600 })
   );
   const stat = fs.statSync(destination);
