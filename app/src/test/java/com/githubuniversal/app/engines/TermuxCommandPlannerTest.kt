@@ -20,6 +20,38 @@ class TermuxCommandPlannerTest {
         assertTrue(runCatching { TermuxCommandPlanner.prepareRepository("owner/tool", "main") }.isFailure)
     }
 
+    @Test fun automaticRunnerDownloadsPinnedCommitAndChoosesProjectRuntimeInternally() {
+        val command = TermuxCommandPlanner.runRepositoryAutomatically(
+            "owner/tool",
+            sha,
+            listOf("--config", "my config.json")
+        )
+        val script = command.arguments[1]
+        assertEquals("/data/data/com.termux/files/usr/bin/bash", command.executablePath)
+        assertTrue(script.contains("codeload.github.com/owner/tool/zip/$sha"))
+        assertTrue(script.contains("npm install"))
+        assertTrue(script.contains("python -m venv .venv"))
+        assertTrue(script.contains("go mod download"))
+        assertTrue(script.contains("cargo run --"))
+        assertTrue(script.contains("cmake --build"))
+        assertTrue(command.arguments.takeLast(3) == listOf("ghu", "--config", "my config.json"))
+        assertTrue(command.description.contains("no es un entorno aislado"))
+    }
+
+    @Test fun automaticRunnerRejectsInvalidRepositoryShaAndExcessiveArguments() {
+        assertTrue(runCatching {
+            TermuxCommandPlanner.runRepositoryAutomatically("../escape/tool", sha)
+        }.isFailure)
+        assertTrue(runCatching {
+            TermuxCommandPlanner.runRepositoryAutomatically("owner/tool", "main")
+        }.isFailure)
+        assertTrue(runCatching {
+            TermuxCommandPlanner.runRepositoryAutomatically(
+                "owner/tool", sha, (1..21).map { "arg$it" }
+            )
+        }.isFailure)
+    }
+
     @Test fun runtimePackagesAreSelectedFromKnownAllowlist() {
         assertEquals(
             listOf("install", "python"),
