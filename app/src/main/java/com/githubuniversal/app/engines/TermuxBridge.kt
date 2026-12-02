@@ -142,6 +142,154 @@ object TermuxCommandPlanner {
         )
     }
 
+    fun runRepositoryAutomatically(
+        fullName: String,
+        commitSha: String,
+        args: List<String> = emptyList()
+    ): TermuxCommandSpec {
+        val parts = validateRepository(fullName)
+        require(shaPattern.matches(commitSha)) { "El commit del repositorio no es válido." }
+        require(args.size <= 20 && args.all { it.length <= 1024 && !it.contains('\u0000') }) {
+            "Los parámetros superan los límites permitidos."
+        }
+
+        val slug = parts[0] + "_" + parts[1] + "_" + commitSha.take(12)
+        val archiveUrl = "https://codeload.github.com/" + parts[0] + "/" + parts[1] + "/zip/" + commitSha
+        val destination = "$TERMUX_HOME/$slug"
+        val archive = "$TERMUX_HOME/.downloads/$slug.zip"
+        val staging = "$TERMUX_HOME/.staging-$slug"
+
+        val script = """
+            set -euo pipefail
+            command -v curl >/dev/null 2>&1 || pkg install -y curl
+            command -v unzip >/dev/null 2>&1 || pkg install -y unzip
+            mkdir -p "$TERMUX_HOME/.downloads"
+
+            if [ ! -d "$destination" ]; then
+              rm -rf "$staging"
+              mkdir -p "$staging"
+              curl --fail --location --retry 2 --connect-timeout 20 --max-time 180 "$archiveUrl" -o "$archive"
+              unzip -q "$archive" -d "$staging"
+              root_dir="$(find "$staging" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+              if [ -z "$root_dir" ]; then
+                echo "El archivo del repositorio no contiene una carpeta raíz válida." >&2
+                exit 20
+              fi
+              mv "$root_dir" "$destination"
+              rm -rf "$staging" "$archive"
+            fi
+
+            cd "$destination"
+            echo "Proyecto: $fullName"
+            echo "Commit: $commitSha"
+            echo "Preparando el entorno y ejecutando la herramienta..."
+
+            if [ -f package.json ]; then
+              pkg install -y nodejs-lts
+              if [ -f pnpm-lock.yaml ] && command -v pnpm >/dev/null 2>&1; then
+                pnpm install
+                pnpm start -- "$@"
+              elif [ -f yarn.lock ] && command -v yarn >/dev/null 2>&1; then
+                yarn install
+                yarn start "$@"
+              else
+                if [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then
+                  npm ci
+                else
+                  npm install
+                fi
+                npm start -- "$@"
+              fi
+            elif [ -f requirements.txt ] || [ -f pyproject.toml ] || [ -f setup.py ]; then
+              pkg install -y python
+              python -m venv .venv
+              . .venv/bin/activate
+              if [ -f requirements.txt ]; then
+                python -m pip install -r requirements.txt
+              else
+                python -m pip install .
+              fi
+              if [ -f main.py ]; then
+                python main.py "$@"
+              elif [ -f app.py ]; then
+                python app.py "$@"
+              elif [ -f src/main.py ]; then
+                PYTHONPATH="$PWD/src:$PWD" python src/main.py "$@"
+              elif [ -f __main__.py ]; then
+                python -m . "$@"
+              else
+                script_name="$(python -c 'import pathlib,tomllib; p=pathlib.Path("pyproject.toml"); d=tomllib.loads(p.read_text()) if p.exists() else {}; s=d.get("project",{}).get("scripts",{}); print(next(iter(s), ""))')"
+                if [ -n "$script_name" ] && [ -x ".venv/bin/$script_name" ]; then
+                  ".venv/bin/$script_name" "$@"
+                else
+                  echo "No se encontró un punto de inicio Python automático." >&2
+                  exit 21
+                fi
+              fi
+            elif [ -f go.mod ]; then
+              pkg install -y golang
+              go mod download
+              go run . "$@"
+            elif [ -f Cargo.toml ]; then
+              pkg install -y rust
+              cargo run -- "$@"
+            elif [ -f composer.json ]; then
+              pkg install -y php composer
+              composer install
+              if [ -f index.php ]; then php index.php "$@"
+              elif [ -f main.php ]; then php main.php "$@"
+              else echo "No se encontró index.php o main.php." >&2; exit 22; fi
+            elif [ -f Gemfile ]; then
+              pkg install -y ruby
+              gem install bundler
+              bundle install
+              if [ -f main.rb ]; then bundle exec ruby main.rb "$@"
+              elif [ -f bin/console ]; then bundle exec ./bin/console "$@"
+              elif [ -f bin/tool ]; then bundle exec ./bin/tool "$@"
+              else echo "No se encontró un punto de inicio Ruby automático." >&2; exit 23; fi
+            elif [ -f Makefile ] || [ -f makefile ]; then
+              pkg install -y make clang
+              if grep -Eq '^run[[:space:]]*:' Makefile 2>/dev/null; then make run "$@"
+              elif grep -Eq '^run[[:space:]]*:' makefile 2>/dev/null; then make -f makefile run "$@"
+              else make "$@"; fi
+            elif [ -f CMakeLists.txt ]; then
+              pkg install -y cmake clang make
+              cmake -S . -B .ghu-build
+              cmake --build .ghu-build --parallel 2
+              target="$(sed -nE 's/^[[:space:]]*add_executable[[:space:]]*\\([[:space:]]*([A-Za-z0-9_.+-]+).*/\\1/p' CMakeLists.txt | head -n 1)"
+              if [ -n "$target" ] && [ -x ".ghu-build/$target" ]; then ".ghu-build/$target" "$@"
+              else echo "El proyecto se compiló, pero no se pudo determinar qué ejecutable iniciar." >&2; exit 24; fi
+            elif [ -f run.sh ]; then
+              bash run.sh "$@"
+            elif [ -f start.sh ]; then
+              bash start.sh "$@"
+            elif [ -f main.py ]; then
+              pkg install -y python
+              python main.py "$@"
+            elif [ -f index.js ] || [ -f main.js ]; then
+              pkg install -y nodejs-lts
+              if [ -f index.js ]; then node index.js "$@"; else node main.js "$@"; fi
+            elif [ -f main.go ]; then
+              pkg install -y golang
+              go run main.go "$@"
+            elif [ -f index.php ]; then
+              pkg install -y php
+              php index.php "$@"
+            else
+              echo "No se encontró un inicio automático compatible con Termux. Prueba el ejecutor del PC." >&2
+              exit 25
+            fi
+        """.trimIndent()
+
+        return TermuxCommandSpec(
+            executablePath = TERMUX_BASH,
+            arguments = listOf("-lc", script, "ghu") + args,
+            workingDirectory = "~/",
+            label = "Ejecutar automáticamente · $fullName",
+            description = "Descarga el commit fijado, instala los runtimes y dependencias detectados y ejecuta la herramienta en Termux. El código tendrá acceso a los archivos y permisos disponibles para Termux; no es un entorno aislado."
+        )
+    }
+
     fun runEntrypoint(
         fullName: String,
         commitSha: String,
