@@ -1,4 +1,7 @@
 import test from "node:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import assert from "node:assert/strict";
 import { validateJobRequest, validateRelativePath } from "../src/validation.mjs";
 import { RUNTIMES, buildDockerArgs, createRuntimeCommand, detectRuntimeCommand } from "../src/runtime-catalog.mjs";
@@ -206,4 +209,33 @@ test("automatic runner detects Go module and Rust project manifests", () => {
   assert.equal(rust.runtimeName, "rust");
   assert.equal(rust.entrypoint, "Cargo.toml");
   assert.deepEqual(rust.command, ["cargo", "run", "--offline", "--"]);
+});
+
+
+test("automatic runner selects npm start from package.json without asking the phone for a file", () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "ghu-auto-node-"));
+  try {
+    fs.writeFileSync(path.join(directory, "package.json"), JSON.stringify({
+      name: "sample-tool",
+      scripts: { start: "node cli.js" }
+    }));
+    const plan = detectRuntimeCommand(directory, ["package.json", "package-lock.json", "cli.js"]);
+    assert.equal(plan.runtimeName, "node");
+    assert.equal(plan.entrypoint, "package.json");
+    assert.deepEqual(plan.command, ["npm", "start"]);
+    assert.deepEqual(plan.setupCommands, []);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("automatic runner finds Python CLI entrypoints and prepares dependencies only when requested", () => {
+  const plan = detectRuntimeCommand("/tmp/ghu-project", [
+    "pyproject.toml", "requirements.txt", "src/main.py"
+  ], [], { installDependencies: true });
+  assert.equal(plan.runtimeName, "python");
+  assert.equal(plan.entrypoint, "src/main.py");
+  assert.deepEqual(plan.setupCommands[0].slice(0, 5), [
+    "python", "-m", "pip", "install", "--disable-pip-version-check"
+  ]);
 });
