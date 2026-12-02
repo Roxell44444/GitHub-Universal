@@ -356,7 +356,7 @@ export function detectRuntimeCommand(sourceDirectory, trackedPaths, args = [], o
   const makefile = choose(["Makefile", "makefile"], (value) => /(^|\/)makefile$/i.test(value));
   if (makefile) {
     const makeText = fs.readFileSync(path.join(sourceDirectory, makefile), "utf8");
-    const hasRunTarget = /^run[ \\t]*:/m.test(makeText);
+    const hasRunTarget = /^run[ \t]*:/m.test(makeText);
     const command = ["make", "-f", makefile, ...(hasRunTarget ? ["run"] : []), ...args];
     return { image: RUNTIMES.toolbox.image, command, setupCommands: [], runtimeName: "toolbox", entrypoint: makefile };
   }
@@ -364,7 +364,7 @@ export function detectRuntimeCommand(sourceDirectory, trackedPaths, args = [], o
   const cmakeFile = choose(["CMakeLists.txt"], (value) => value.toLowerCase().endsWith("/cmakelists.txt"));
   if (cmakeFile) {
     const cmakeText = fs.readFileSync(path.join(sourceDirectory, cmakeFile), "utf8");
-    const target = cmakeText.match(/add_executable\\s*\\(\\s*([A-Za-z0-9_.+-]+)/i)?.[1];
+    const target = cmakeText.match(/add_executable\s*\(\s*([A-Za-z0-9_.+-]+)/i)?.[1];
     const commandText = target
       ? "cmake -S " + shellQuote(path.dirname(cmakeFile) || ".") +
         " -B /tmp/ghu-build && cmake --build /tmp/ghu-build --parallel 2 && exec /tmp/ghu-build/" +
@@ -383,7 +383,7 @@ export function detectRuntimeCommand(sourceDirectory, trackedPaths, args = [], o
   const mesonFile = choose(["meson.build"], (value) => value.toLowerCase().endsWith("/meson.build"));
   if (mesonFile) {
     const mesonText = fs.readFileSync(path.join(sourceDirectory, mesonFile), "utf8");
-    const target = mesonText.match(/executable\\s*\\(\\s*['"]([^'"]+)['"]/i)?.[1];
+    const target = mesonText.match(/executable\s*\(\s*['"]([^'"]+)['"]/i)?.[1];
     const commandText = "meson setup /tmp/ghu-build " + shellQuote(path.dirname(mesonFile) || ".") +
       " && meson compile -C /tmp/ghu-build" +
       (target ? " && exec /tmp/ghu-build/" + shellQuote(target) + ' "$@"' : "");
