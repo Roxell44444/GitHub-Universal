@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { validateJobRequest, validateRelativePath } from "../src/validation.mjs";
-import { RUNTIMES, buildDockerArgs, createRuntimeCommand } from "../src/runtime-catalog.mjs";
+import { RUNTIMES, buildDockerArgs, createRuntimeCommand, detectRuntimeCommand } from "../src/runtime-catalog.mjs";
 
 const sha = "0123456789abcdef0123456789abcdef01234567";
 
@@ -160,10 +160,11 @@ test("Go dependencies are fetched through go mod without host-side execution", (
   assert.deepEqual(go.setupCommands[0], ["go", "mod", "download"]);
 });
 
-test("dependency preparation is rejected when no reviewed adapter exists", () => {
-  assert.throws(() => createRuntimeCommand(
-    "rust", "src/main.rs", [], ["Cargo.toml"], { installDependencies:true }
-  ));
+test("Rust dependencies are fetched into the isolated container before offline execution", () => {
+  const rust = createRuntimeCommand(
+    "rust", "Cargo.toml", [], ["Cargo.toml"], { installDependencies:true }
+  );
+  assert.deepEqual(rust.setupCommands, [["cargo", "fetch"]]);
 });
 
 test("Docker wrapper runs fixed setup argv before the requested entrypoint", () => {
@@ -184,4 +185,25 @@ test("the new runtime images remain in the approved allowlist", () => {
   for (const name of ["r", "julia", "dart", "swift", "dotnet", "wasm"]) {
     assert.ok(RUNTIMES[name].image.length > 0);
   }
+});
+
+
+test("automatic mode accepts a repository job without a client-selected runtime", () => {
+  const job = validateJobRequest({
+    repo:"owner/tool", sha, runtime:"auto", entrypoint:"AUTO"
+  });
+  assert.equal(job.runtime, "auto");
+  assert.equal(job.entrypoint, "AUTO");
+});
+
+test("automatic runner detects Go module and Rust project manifests", () => {
+  const go = detectRuntimeCommand("/tmp/ghu-empty", ["go.mod", "main.go"]);
+  assert.equal(go.runtimeName, "go");
+  assert.equal(go.entrypoint, "go.mod");
+  assert.deepEqual(go.command, ["go", "run", ".",]);
+
+  const rust = detectRuntimeCommand("/tmp/ghu-empty", ["Cargo.toml", "src/main.rs"]);
+  assert.equal(rust.runtimeName, "rust");
+  assert.equal(rust.entrypoint, "Cargo.toml");
+  assert.deepEqual(rust.command, ["cargo", "run", "--offline", "--"]);
 });
