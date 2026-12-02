@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+
 export const RUNTIMES = Object.freeze({
   python: {
     label: "Python",
@@ -7,7 +10,11 @@ export const RUNTIMES = Object.freeze({
   node: {
     label: "Node.js",
     image: "node:22-bookworm-slim",
-    command(entrypoint, args) { return ["node", entrypoint, ...args]; }
+    command(entrypoint, args) {
+      if (entrypoint.toLowerCase().endsWith("package.json")) return ["npm", "start", ...(args.length ? ["--", ...args] : [])];
+      if (/\.(ts|mts|cts)$/i.test(entrypoint)) return ["node", "--experimental-strip-types", entrypoint, ...args];
+      return ["node", entrypoint, ...args];
+    }
   },
   java: {
     label: "Java",
@@ -21,7 +28,11 @@ export const RUNTIMES = Object.freeze({
   go: {
     label: "Go",
     image: "golang:1.24-bookworm",
-    command(entrypoint, args) { return ["go", "run", entrypoint, ...args]; }
+    command(entrypoint, args) {
+      return entrypoint.toLowerCase().endsWith("go.mod")
+        ? ["go", "run", ".", ...args]
+        : ["go", "run", entrypoint, ...args];
+    }
   },
   rust: {
     label: "Rust / Cargo",
@@ -31,7 +42,7 @@ export const RUNTIMES = Object.freeze({
   },
   php: {
     label: "PHP",
-    image: "php:8.4-cli",
+    image: "composer:2",
     command(entrypoint, args) { return ["php", entrypoint, ...args]; }
   },
   ruby: {
@@ -80,7 +91,11 @@ export const RUNTIMES = Object.freeze({
   swift: {
     label: "Swift",
     image: "swift:6.4.3-bookworm-slim",
-    command(entrypoint, args) { return ["swift", entrypoint, ...args]; }
+    command(entrypoint, args) {
+      return entrypoint.toLowerCase().endsWith("package.swift")
+        ? ["swift", "run", ...args]
+        : ["swift", entrypoint, ...args];
+    }
   },
   dotnet: {
     label: ".NET",
@@ -109,10 +124,10 @@ export const RUNTIMES = Object.freeze({
 
 const EXTENSIONS = Object.freeze({
   python: [".py"],
-  node: [".js", ".mjs", ".cjs"],
+  node: [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", "package.json"],
   java: [".java", ".jar"],
-  go: [".go"],
-  rust: [".rs"],
+  go: [".go", "go.mod"],
+  rust: [".rs", "cargo.toml"],
   php: [".php"],
   ruby: [".rb"],
   perl: [".pl"],
@@ -122,7 +137,7 @@ const EXTENSIONS = Object.freeze({
   r: [".r"],
   julia: [".jl"],
   dart: [".dart"],
-  swift: [".swift"],
+  swift: [".swift", "package.swift"],
   dotnet: [".csproj"],
   wasm: [".wasm", ".wat"]
 });
@@ -149,7 +164,137 @@ export function createRuntimeCommand(
     });
     if (!hasManifest) throw new Error(runtimeName + " execution requires " + runtime.requiresManifest);
   }
-  return { image: runtime.image, command: runtime.command(entrypoint, args) };
+  const setupCommands = [];
+  if (installDependencies) {
+    const has = (name) => manifestNames.some((item) => String(item).toLowerCase() === name.toLowerCase());
+    switch (runtimeName) {
+      case "python":
+        if (has("requirements.txt")) {
+          setupCommands.push(["python", "-m", "pip", "install", "--disable-pip-version-check", "--only-binary=:all:", "--no-input", "--target", "/tmp/python-packages", "-r", "requirements.txt"]);
+        } else if (has("pyproject.toml") || has("setup.py")) {
+          setupCommands.push(["python", "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--target", "/tmp/python-packages", "."]);
+        } else throw new Error("Python dependency preparation requires requirements.txt, pyproject.toml or setup.py.");
+        break;
+      case "node":
+        if (!has("package.json")) throw new Error("Node dependency preparation requires package.json.");
+        setupCommands.push(has("package-lock.json") || has("npm-shrinkwrap.json")
+          ? ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]
+          : ["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund"]);
+        break;
+      case "go":
+        if (!has("go.mod")) throw new Error("Go dependency preparation requires go.mod.");
+        setupCommands.push(["go", "mod", "download"]);
+        break;
+      case "rust":
+        if (!has("Cargo.toml")) throw new Error("Rust dependency preparation requires Cargo.toml.");
+        setupCommands.push(["cargo", "fetch"]);
+        break;
+      case "ruby":
+        if (!has("Gemfile")) throw new Error("Ruby dependency preparation requires Gemfile.");
+        setupCommands.push(["bundle", "install", "--path", "/tmp/bundle", "--jobs", "4", "--retry", "2"]);
+        break;
+      case "dart":
+        if (!has("pubspec.yaml")) throw new Error("Dart dependency preparation requires pubspec.yaml.");
+        setupCommands.push(["dart", "pub", "get"]);
+        break;
+      case "swift":
+        if (!has("Package.swift")) throw new Error("Swift dependency preparation requires Package.swift.");
+        setupCommands.push(["swift", "package", "resolve"]);
+        break;
+      case "dotnet":
+        setupCommands.push(["dotnet", "restore", entrypoint]);
+        break;
+      case "julia":
+        if (!has("Project.toml")) throw new Error("Julia dependency preparation requires Project.toml.");
+        setupCommands.push(["julia", "--project=.", "-e", "using Pkg; Pkg.instantiate()"]);
+        break;
+      case "php":
+        if (!has("composer.json")) throw new Error("PHP dependency preparation requires composer.json.");
+        setupCommands.push(["composer", "install", "--no-interaction", "--no-progress", "--no-scripts"]);
+        break;
+      default:
+        throw new Error("Automatic dependency preparation is not configured for " + runtimeName + ".");
+    }
+  }
+  return { image: runtime.image, command: runtime.command(entrypoint, args), setupCommands };
+}
+
+export function detectRuntimeCommand(sourceDirectory, trackedPaths, args = [], options = {}) {
+  const files = [...new Set(trackedPaths
+    .filter((value) => typeof value === "string" && value.length > 0 && !value.startsWith("/") &&
+      !value.split("/").some((part) => part === ".."))
+    .map((value) => value.replaceAll("\\", "/")))];
+  const lower = files.map((value) => value.toLowerCase());
+  const has = (name) => lower.includes(name.toLowerCase());
+  const choose = (preferred, predicate) => {
+    for (const name of preferred) {
+      const found = files.find((value) => value.toLowerCase() === name.toLowerCase());
+      if (found) return found;
+    }
+    return files.filter(predicate).sort((a, b) =>
+      a.split("/").length - b.split("/").length || a.localeCompare(b)
+    )[0] || null;
+  };
+  const manifests = [...new Set(files.map((value) => value.split("/").pop()))];
+
+  if (has("package.json")) {
+    let manifest = {};
+    try { manifest = JSON.parse(fs.readFileSync(path.join(sourceDirectory, "package.json"), "utf8")); } catch {}
+    const hasStart = typeof manifest.scripts?.start === "string" && manifest.scripts.start.trim().length > 0;
+    const binValue = typeof manifest.bin === "string" ? manifest.bin :
+      (manifest.bin && typeof manifest.bin === "object" ? Object.values(manifest.bin).find((value) => typeof value === "string") : null);
+    const entry = hasStart ? "package.json" :
+      (typeof binValue === "string" ? binValue :
+        (typeof manifest.main === "string" ? manifest.main :
+          choose(["index.js", "server.js", "main.js", "index.mjs", "main.mjs", "src/index.js", "src/main.js"],
+            (value) => /\.(js|mjs|cjs|ts|mts|cts)$/i.test(value))));
+    if (entry) return { ...createRuntimeCommand("node", entry, args, manifests, options), runtimeName: "node", entrypoint: entry };
+  }
+  if (has("requirements.txt") || has("pyproject.toml") || has("setup.py")) {
+    const entry = choose(["main.py", "app.py", "__main__.py", "src/main.py", "src/app.py", "app/main.py"], (value) => /\.py$/i.test(value));
+    if (entry) return { ...createRuntimeCommand("python", entry, args, manifests, options), runtimeName: "python", entrypoint: entry };
+  }
+  if (has("go.mod")) return { ...createRuntimeCommand("go", "go.mod", args, manifests, options), runtimeName: "go", entrypoint: "go.mod" };
+  if (has("Cargo.toml")) return { ...createRuntimeCommand("rust", "Cargo.toml", args, manifests, options), runtimeName: "rust", entrypoint: "Cargo.toml" };
+  const projectFile = files.find((value) => /\.csproj$/i.test(value));
+  if (projectFile) return { ...createRuntimeCommand("dotnet", projectFile, args, manifests, options), runtimeName: "dotnet", entrypoint: projectFile };
+  if (has("Gemfile")) {
+    const entry = choose(["main.rb", "app.rb", "bin/main"], (value) => /\.rb$/i.test(value));
+    if (entry) return { ...createRuntimeCommand("ruby", entry, args, manifests, options), runtimeName: "ruby", entrypoint: entry };
+  }
+  if (has("pubspec.yaml")) {
+    const entry = choose(["bin/main.dart", "lib/main.dart", "main.dart"], (value) => /\.dart$/i.test(value));
+    if (entry) return { ...createRuntimeCommand("dart", entry, args, manifests, options), runtimeName: "dart", entrypoint: entry };
+  }
+  if (has("Package.swift")) return { ...createRuntimeCommand("swift", "Package.swift", args, manifests, options), runtimeName: "swift", entrypoint: "Package.swift" };
+  if (has("Project.toml")) {
+    const entry = choose(["main.jl", "src/main.jl"], (value) => /\.jl$/i.test(value));
+    if (entry) return { ...createRuntimeCommand("julia", entry, args, manifests, options), runtimeName: "julia", entrypoint: entry };
+  }
+  const wasm = choose([], (value) => /\.(wasm|wat)$/i.test(value));
+  if (wasm) return { ...createRuntimeCommand("wasm", wasm, args, manifests, options), runtimeName: "wasm", entrypoint: wasm };
+
+  const candidates = [
+    ["python", ["main.py", "app.py", "__main__.py"], /\.py$/i],
+    ["node", ["index.js", "server.js", "main.js", "index.mjs", "main.mjs"], /\.(js|mjs|cjs|ts|mts|cts)$/i],
+    ["go", ["main.go"], /\.go$/i],
+    ["php", ["index.php", "main.php"], /\.php$/i],
+    ["ruby", ["main.rb"], /\.rb$/i],
+    ["perl", ["main.pl"], /\.pl$/i],
+    ["lua", ["main.lua"], /\.lua$/i],
+    ["shell", ["run.sh", "start.sh", "main.sh"], /\.(sh|bash)$/i],
+    ["cpp", ["main.cpp", "main.cc", "main.c"], /\.(c|cc|cpp|cxx)$/i],
+    ["r", ["main.r", "main.R"], /\.r$/i],
+    ["julia", ["main.jl"], /\.jl$/i],
+    ["dart", ["main.dart"], /\.dart$/i],
+    ["swift", ["main.swift"], /\.swift$/i],
+    ["java", ["main.java"], /\.java$/i]
+  ];
+  for (const [runtimeName, preferred, predicate] of candidates) {
+    const entry = choose(preferred, predicate);
+    if (entry) return { ...createRuntimeCommand(runtimeName, entry, args, manifests, options), runtimeName, entrypoint: entry };
+  }
+  throw new Error("No se encontró un inicio automático conocido. El repositorio se descargó, pero necesita una entrada o adaptador específico.");
 }
 
 export function buildDockerArgs({
@@ -229,6 +374,8 @@ export function buildDockerArgs({
     "--env=GOCACHE=/tmp/go-cache",
     "--env=GOPATH=/tmp/go",
     "--env=CARGO_HOME=/tmp/cargo",
+    "--env=BUNDLE_PATH=/tmp/bundle",
+    "--env=NUGET_PACKAGES=/tmp/nuget-packages",
     "--entrypoint=/bin/sh",
     image,
     "-c", wrapper, "ghu",
