@@ -617,62 +617,6 @@ private fun RunScreen(
         }
     }
 
-    val projectTechnology = inspection?.project?.technologies.orEmpty()
-    val primaryRuntime = when {
-        projectTechnology.any { it.equals("Python", true) } -> "Python"
-        projectTechnology.any { it.equals("Node.js", true) } -> "Node.js"
-        projectTechnology.any { it.equals("JVM", true) } -> "Java"
-        projectTechnology.any { it.equals("Go", true) } -> "Go"
-        projectTechnology.any { it.equals("Rust", true) } -> "Rust"
-        projectTechnology.any { it.equals("C/C++", true) } -> "C/C++"
-        projectTechnology.any { it.equals("PHP", true) } -> "PHP"
-        projectTechnology.any { it.equals("Ruby", true) } -> "Ruby"
-        projectTechnology.any { it.equals("Perl", true) } -> "Perl"
-        projectTechnology.any { it.equals("Lua", true) } -> "Lua"
-        projectTechnology.any { it.equals("Shell", true) } -> "Shell"
-        else -> null
-    }
-    val entrypoint = inspection?.project?.entrypointCandidates?.firstOrNull { path ->
-        when {
-            path.endsWith(".py", true) -> projectTechnology.any { it.equals("Python", true) }
-            path.endsWith(".js", true) || path.endsWith(".mjs", true) || path.endsWith(".cjs", true) -> projectTechnology.any { it.equals("Node.js", true) }
-            path.endsWith(".go", true) -> projectTechnology.any { it.equals("Go", true) }
-            path.endsWith(".php", true) -> projectTechnology.any { it.equals("PHP", true) }
-            path.endsWith(".rb", true) -> projectTechnology.any { it.equals("Ruby", true) }
-            path.endsWith(".pl", true) -> projectTechnology.any { it.equals("Perl", true) }
-            path.endsWith(".lua", true) -> projectTechnology.any { it.equals("Lua", true) }
-            path.endsWith(".sh", true) || path.endsWith(".bash", true) -> projectTechnology.any { it.equals("Shell", true) }
-            path.endsWith(".rs", true) -> projectTechnology.any { it.equals("Rust", true) }
-            path.endsWith(".cpp", true) || path.endsWith(".cc", true) || path.endsWith(".c", true) ->
-                projectTechnology.any { it.equals("C/C++", true) }
-            path.endsWith(".java", true) -> projectTechnology.any { it.equals("JVM", true) }
-            path.endsWith(".jl", true) -> projectTechnology.any { it.equals("Julia", true) }
-            path.endsWith(".dart", true) -> projectTechnology.any { it.equals("Dart", true) }
-            path.endsWith(".swift", true) -> projectTechnology.any { it.equals("Swift", true) }
-            path.endsWith(".csproj", true) -> projectTechnology.any { it.equals(".NET", true) }
-            else -> false
-        }
-    }
-    val remoteRuntime = when {
-        entrypoint == null -> null
-        entrypoint.endsWith(".py", true) -> "python"
-        entrypoint.endsWith(".js", true) || entrypoint.endsWith(".mjs", true) || entrypoint.endsWith(".cjs", true) -> "node"
-        entrypoint.endsWith(".go", true) -> "go"
-        entrypoint.endsWith(".php", true) -> "php"
-        entrypoint.endsWith(".rb", true) -> "ruby"
-        entrypoint.endsWith(".pl", true) -> "perl"
-        entrypoint.endsWith(".lua", true) -> "lua"
-        entrypoint.endsWith(".sh", true) || entrypoint.endsWith(".bash", true) -> "shell"
-        entrypoint.endsWith(".rs", true) -> "rust"
-        entrypoint.endsWith(".cpp", true) || entrypoint.endsWith(".cc", true) || entrypoint.endsWith(".c", true) -> "cpp"
-        entrypoint.endsWith(".java", true) -> "java"
-        entrypoint.endsWith(".jl", true) -> "julia"
-        entrypoint.endsWith(".dart", true) -> "dart"
-        entrypoint.endsWith(".swift", true) -> "swift"
-        entrypoint.endsWith(".csproj", true) -> "dotnet"
-        else -> null
-    }
-
     fun refreshRemoteArtifacts() {
         val config = remoteConfig ?: return
         val job = remoteJob ?: return
@@ -867,52 +811,31 @@ private fun RunScreen(
                     Text(repository.fullName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text("Versión fijada: " + inspection.commitSha.take(12), style = MaterialTheme.typography.labelSmall)
                     Text("La aplicación intentará ejecutar el proyecto automáticamente; no necesitas seleccionar el lenguaje ni el archivo de inicio.")
+                    OutlinedTextField(
+                        value = remoteArguments,
+                        onValueChange = { remoteArguments = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Parámetros opcionales") },
+                        placeholder = { Text("--help --config \"archivo de configuración.json\"") },
+                        supportingText = { Text("Se enviarán como argumentos separados, no como comandos de consola.") },
+                        minLines = 1,
+                        maxLines = 3
+                    )
                     Button(
                         onClick = {
-                            confirmation = TermuxCommandPlanner.prepareRepository(repository.fullName, inspection.commitSha)
+                            try {
+                                confirmation = TermuxCommandPlanner.runRepositoryAutomatically(
+                                    repository.fullName,
+                                    inspection.commitSha,
+                                    CommandArgumentParser.parse(remoteArguments)
+                                )
+                            } catch (exception: Exception) {
+                                notice = exception.message
+                            }
                         },
-                        enabled = termuxStatus.readyForCommands
+                        enabled = termuxStatus.readyForCommands && !remoteBusy
                     ) {
-                        Text("Preparar este proyecto en Termux")
-                    }
-                    if (primaryRuntime != null && primaryRuntime != "Shell") {
-                        Button(
-                            onClick = {
-                                try {
-                                    confirmation = TermuxCommandPlanner.installRuntime(primaryRuntime)
-                                } catch (exception: Exception) {
-                                    notice = exception.message
-                                }
-                            },
-                            enabled = termuxStatus.readyForCommands
-                        ) {
-                            Text("Instalar motor " + primaryRuntime)
-                        }
-                    }
-                    if (entrypoint != null) {
-                        Button(
-                            onClick = {
-                                try {
-                                    confirmation = TermuxCommandPlanner.runEntrypoint(
-                                        repository.fullName,
-                                        inspection.commitSha,
-                                        entrypoint,
-                                        inspection.project.technologies,
-                                        inspection.paths
-                                    )
-                                } catch (exception: Exception) {
-                                    notice = exception.message
-                                }
-                            },
-                            enabled = termuxStatus.readyForCommands
-                        ) {
-                            Text("Ejecutar " + entrypoint + " en Termux")
-                        }
-                    } else {
-                        Text(
-                            "No hay un punto de inicio local inequívoco. Se necesita revisar el sistema de compilación o un adaptador específico.",
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                        Text("Ejecutar automáticamente en este teléfono")
                     }
 
                     if (remoteConnected) {
@@ -921,16 +844,6 @@ private fun RunScreen(
                         Text(
                             "Inicio automático: el PC detectará el manifiesto, preparará el entorno elegido y ejecutará el punto de inicio del proyecto.",
                             style = MaterialTheme.typography.bodySmall
-                        )
-                        OutlinedTextField(
-                            value = remoteArguments,
-                            onValueChange = { remoteArguments = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Parámetros opcionales") },
-                            placeholder = { Text("--help --config \"archivo de configuración.json\"") },
-                            supportingText = { Text("Se envían como argumentos separados; no se ejecutan mediante una consola.") },
-                            minLines = 1,
-                            maxLines = 3
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Checkbox(
