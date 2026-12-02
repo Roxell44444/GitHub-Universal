@@ -56,6 +56,7 @@ import com.githubuniversal.app.data.RepositoryArchiveManager
 import com.githubuniversal.app.data.RepositoryInspection
 import com.githubuniversal.app.device.DeviceProbe
 import com.githubuniversal.app.engines.TermuxBridge
+import com.githubuniversal.app.engines.CommandArgumentParser
 import com.githubuniversal.app.engines.TermuxCommandPlanner
 import com.githubuniversal.app.engines.TermuxCommandSpec
 import com.githubuniversal.app.engines.RemoteAgentArtifact
@@ -497,6 +498,7 @@ private fun RunScreen(
     var remoteConnected by remember { mutableStateOf(false) }
     var remoteBusy by remember { mutableStateOf(false) }
     var remoteMessage by remember { mutableStateOf<String?>(null) }
+    var remoteArguments by rememberSaveable { mutableStateOf("") }
     var remoteAllowNetwork by rememberSaveable { mutableStateOf(false) }
     var remoteInstallDependencies by rememberSaveable { mutableStateOf(false) }
     var remoteConfirmation by remember { mutableStateOf(false) }
@@ -675,6 +677,7 @@ private fun RunScreen(
                     commitSha = selectedInspection.commitSha,
                     runtime = "auto",
                     entrypoint = "AUTO",
+                    args = CommandArgumentParser.parse(remoteArguments),
                     allowNetwork = remoteAllowNetwork,
                     installDependencies = remoteInstallDependencies
                 )
@@ -886,6 +889,16 @@ private fun RunScreen(
                             "Inicio automático: el PC detectará el manifiesto, preparará el entorno elegido y ejecutará el punto de inicio del proyecto.",
                             style = MaterialTheme.typography.bodySmall
                         )
+                        OutlinedTextField(
+                            value = remoteArguments,
+                            onValueChange = { remoteArguments = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Parámetros opcionales") },
+                            placeholder = { Text("--help --config \"archivo de configuración.json\"") },
+                            supportingText = { Text("Se envían como argumentos separados; no se ejecutan mediante una consola.") },
+                            minLines = 1,
+                            maxLines = 3
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Checkbox(
                                 checked = remoteAllowNetwork,
@@ -1040,6 +1053,7 @@ private fun RunScreen(
                     Text(repository?.fullName ?: "", fontWeight = FontWeight.SemiBold)
                     Text("Commit: " + (inspection?.commitSha ?: "").take(12))
                     Text("Modo: detección automática del proyecto y ejecución en el PC.")
+                    Text("Parámetros: " + remoteArguments.ifBlank { "ninguno" })
                     Text("Red: " + if (remoteAllowNetwork) "permitida" else "desactivada")
                     Text("Instalar dependencias: " + if (remoteInstallDependencies) "sí" else "no")
                     Text("Límites iniciales: 5 minutos, 1 GB de RAM y 1 CPU.")
