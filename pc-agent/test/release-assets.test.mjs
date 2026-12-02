@@ -59,7 +59,9 @@ test("extracts tar release assets inside the toolbox container before executing"
   assert.equal(runtime.image, "github-universal/toolbox:0.7.0");
   const script = runtime.command[2];
   assert.ok(script.includes("tar --no-same-owner --no-same-permissions -xzf"));
-  assert.ok(script.includes("find /tmp/ghu-release -type f -perm /111"));
+  assert.ok(script.includes("find /tmp/ghu-release -type f"));
+  assert.ok(script.includes("file -b"));
+  assert.ok(script.includes("chmod u+x"));
   assert.deepEqual(runtime.command.slice(-2), ["ghu", "--version"]);
 });
 
