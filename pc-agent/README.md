@@ -28,7 +28,7 @@ Python, Node.js/TypeScript, Java, Maven, Gradle, Go, Rust/Cargo, C/C++, PHP/Comp
 
 Se usan imágenes predefinidas, no imágenes Docker elegidas por el repositorio. No se construyen Dockerfiles del proyecto ni se ejecutan hooks. La instalación de dependencias requiere activar el control explícito en la app y autorizar red para ese trabajo. Los adaptadores de preparación cubren pip, npm (scripts de ciclo de vida desactivados), Go modules, Cargo, Bundler, Dart pub, SwiftPM, NuGet, Julia, Composer, Maven y Gradle. La preparación requiere activar el control explícito en la app y autorizar red para ese trabajo. El agente no ejecuta hooks npm ni scripts ocultos de instalación.
 
-Si no se reconoce el sistema de inicio, el agente busca el último GitHub Release y selecciona un artefacto Linux para la arquitectura del contenedor. Solo se ejecutan binarios o archivos tar.gz/tar.xz/tar de hasta 128 MiB. Si GitHub publica digest SHA-256, se verifica contra la descarga.
+Si no se reconoce el sistema de inicio, el agente busca el último GitHub Release y selecciona un artefacto Linux para la arquitectura del contenedor. Solo se ejecutan binarios o paquetes tar.gz/tar.xz/tar/zip de hasta 128 MiB. Los archivos comprimidos se extraen dentro del contenedor; el agente busca un ejecutable usando el tipo de archivo antes de lanzarlo. Si GitHub publica digest SHA-256, se verifica contra la descarga.
 
 Apps WPF/WinForms, GUI Windows/macOS, Xcode/iOS, CUDA/GPU, módulos de kernel y servicios que requieren un host dedicado no están cubiertos por este runner CLI.
 
