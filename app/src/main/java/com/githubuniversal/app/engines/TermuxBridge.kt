@@ -165,21 +165,21 @@ object TermuxCommandPlanner {
             command -v unzip >/dev/null 2>&1 || pkg install -y unzip
             mkdir -p "$TERMUX_HOME/.downloads"
 
-            if [ ! -d "$destination" ]; then
-              rm -rf "$staging"
-              mkdir -p "$staging"
-              curl --fail --location --retry 2 --connect-timeout 20 --max-time 180 "$archiveUrl" -o "$archive"
-              unzip -q "$archive" -d "$staging"
-              root_dir="$(find "$staging" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
-              if [ -z "$root_dir" ]; then
+            if [ ! -d "\\$destination" ]; then
+              rm -rf "\\$staging"
+              mkdir -p "\\$staging"
+              curl --fail --location --retry 2 --connect-timeout 20 --max-time 180 "$archiveUrl" -o "\\$archive"
+              unzip -q "\\$archive" -d "\\$staging"
+              root_dir="$(find "\\$staging" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+              if [ -z "\\$root_dir" ]; then
                 echo "El archivo del repositorio no contiene una carpeta raíz válida." >&2
                 exit 20
               fi
-              mv "$root_dir" "$destination"
-              rm -rf "$staging" "$archive"
+              mv "\\$root_dir" "\\$destination"
+              rm -rf "\\$staging" "\\$archive"
             fi
 
-            cd "$destination"
+            cd "\\$destination"
             echo "Proyecto: $fullName"
             echo "Commit: $commitSha"
             echo "Preparando el entorno y ejecutando la herramienta..."
@@ -214,13 +214,13 @@ object TermuxCommandPlanner {
               elif [ -f app.py ]; then
                 python app.py "$@"
               elif [ -f src/main.py ]; then
-                PYTHONPATH="$PWD/src:$PWD" python src/main.py "$@"
+                PYTHONPATH="\\$PWD/src:\\$PWD" python src/main.py "$@"
               elif [ -f __main__.py ]; then
-                python -m . "$@"
+                python __main__.py "$@"
               else
                 script_name="$(python -c 'import pathlib,tomllib; p=pathlib.Path("pyproject.toml"); d=tomllib.loads(p.read_text()) if p.exists() else {}; s=d.get("project",{}).get("scripts",{}); print(next(iter(s), ""))')"
-                if [ -n "$script_name" ] && [ -x ".venv/bin/$script_name" ]; then
-                  ".venv/bin/$script_name" "$@"
+                if [ -n "\\$script_name" ] && [ -x ".venv/bin/\\$script_name" ]; then
+                  ".venv/bin/\\$script_name" "$@"
                 else
                   echo "No se encontró un punto de inicio Python automático." >&2
                   exit 21
@@ -257,7 +257,7 @@ object TermuxCommandPlanner {
               cmake -S . -B .ghu-build
               cmake --build .ghu-build --parallel 2
               target="$(sed -nE 's/^[[:space:]]*add_executable[[:space:]]*\\([[:space:]]*([A-Za-z0-9_.+-]+).*/\\1/p' CMakeLists.txt | head -n 1)"
-              if [ -n "$target" ] && [ -x ".ghu-build/$target" ]; then ".ghu-build/$target" "$@"
+              if [ -n "\\$target" ] && [ -x ".ghu-build/\\$target" ]; then ".ghu-build/\\$target" "$@"
               else echo "El proyecto se compiló, pero no se pudo determinar qué ejecutable iniciar." >&2; exit 24; fi
             elif [ -f run.sh ]; then
               bash run.sh "$@"
