@@ -18,7 +18,7 @@ import {
   resolveArtifactFile
 } from "./artifacts.mjs";
 
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 const HOST = process.env.GHU_AGENT_HOST || "0.0.0.0";
 const PORT = Number(process.env.GHU_AGENT_PORT || 47831);
 const HOME_DIR = process.env.GHU_AGENT_HOME || path.join(os.homedir(), ".github-universal-agent");
