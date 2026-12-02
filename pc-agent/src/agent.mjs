@@ -249,7 +249,26 @@ class JobManager {
     this.active = false;
   }
 
+  pruneHistory() {
+    const now = Date.now();
+    const terminal = [...this.jobs.values()]
+      .filter((job) => ["completed", "failed", "cancelled"].includes(job.status))
+      .sort((left, right) => Date.parse(left.completedAt || left.createdAt) -
+        Date.parse(right.completedAt || right.createdAt));
+
+    for (const job of terminal) {
+      const finishedAt = Date.parse(job.completedAt || job.createdAt);
+      if (now - finishedAt > ARTIFACT_TTL_MS || this.jobs.size > 250) {
+        this.jobs.delete(job.id);
+        if (job.outputDirectory) {
+          try { fs.rmSync(job.outputDirectory, { recursive: true, force: true }); } catch {}
+        }
+      }
+    }
+  }
+
   submit(request) {
+    this.pruneHistory();
     const waiting = [...this.jobs.values()].filter((job) =>
       ["queued", "preparing", "running"].includes(job.status)
     ).length;
