@@ -126,7 +126,17 @@ private fun GitHubUniversalApp() {
         inspection = null
         preparedMessage = null
         error = null
-        tab = AppTab.PREPARE
+        tab = AppTab.RUN
+        scope.launch {
+            analyzing = true
+            try {
+                inspection = GitHubApi.inspectRepository(repository, DeviceProbe.inspect(context).abis.toSet())
+            } catch (exception: Exception) {
+                error = exception.message ?: "No se pudo preparar la herramienta."
+            } finally {
+                analyzing = false
+            }
+        }
     }
 
     fun searchRepositories() {
@@ -188,7 +198,7 @@ private fun GitHubUniversalApp() {
                 title = {
                     Column {
                         Text("GitHub Universal", fontWeight = FontWeight.Bold)
-                        Text("Descubre · comprende · prepara", style = MaterialTheme.typography.labelSmall)
+                        Text("Busca · ejecuta · recibe resultados", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             )
@@ -239,7 +249,7 @@ private fun GitHubUniversalApp() {
                     onAnalyze = ::analyzeSelected,
                     onPrepareFiles = ::prepareSelectedFiles
                 )
-                AppTab.RUN -> RunScreen(repository = selected, inspection = inspection)
+                AppTab.RUN -> RunScreen(repository = selected, inspection = inspection, analyzing = analyzing)
             }
         }
     }
@@ -366,7 +376,7 @@ private fun RepositoryCard(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary
             )
-            Text("Toca para revisar compatibilidad", style = MaterialTheme.typography.labelSmall)
+            Text("Abrir y ejecutar esta herramienta", style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -481,7 +491,8 @@ private fun DeviceCard() {
 @Composable
 private fun RunScreen(
     repository: GitHubRepository?,
-    inspection: RepositoryInspection?
+    inspection: RepositoryInspection?,
+    analyzing: Boolean
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -668,8 +679,6 @@ private fun RunScreen(
         val config = remoteConfig ?: return
         val selectedRepository = repository ?: return
         val selectedInspection = inspection ?: return
-        val runtime = remoteRuntime ?: return
-        val file = entrypoint ?: return
         scope.launch {
             remoteBusy = true
             remoteMessage = null
@@ -678,8 +687,8 @@ private fun RunScreen(
                     config = config,
                     repo = selectedRepository.fullName,
                     commitSha = selectedInspection.commitSha,
-                    runtime = runtime,
-                    entrypoint = file,
+                    runtime = "auto",
+                    entrypoint = "AUTO",
                     allowNetwork = remoteAllowNetwork,
                     installDependencies = remoteInstallDependencies
                 )
@@ -719,28 +728,17 @@ private fun RunScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Centro de ejecución", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text("Ejecuta tus herramientas", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text(
-            "Selecciona el motor adecuado. El teléfono ejecuta herramientas compatibles localmente; un PC propio cubre más lenguajes, compilaciones y tareas pesadas.",
+            "Selecciona un proyecto y pulsa Ejecutar. La aplicación detectará internamente cómo iniciarlo y usará el PC conectado o Termux cuando corresponda.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Motores locales y externos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                ExecutionEngineRegistry.catalog(termuxStatus).forEach { engine ->
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(engine.name, fontWeight = FontWeight.SemiBold)
-                        Text(engine.status, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
-                        Text(engine.details, style = MaterialTheme.typography.bodySmall)
-                    }
-                    HorizontalDivider()
-                }
-                Text(
-                    "El agente de PC es autoalojado: el ordenador propio realiza el trabajo. No requiere contratar un servidor.",
-                    style = MaterialTheme.typography.bodySmall
-                )
+            Column(Modifier.padding(14.dp)) {
+                Text("Ejecución automática", fontWeight = FontWeight.SemiBold)
+                Text("El motor y el punto de inicio se seleccionan en el dispositivo que ejecuta el proyecto. No tienes que elegir lenguajes ni comandos.")
             }
         }
 
@@ -838,20 +836,16 @@ private fun RunScreen(
         if (repository == null || inspection == null) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Selecciona primero una herramienta", fontWeight = FontWeight.SemiBold)
-                    Text("Busca un repositorio en Explorar, abre Preparar y analiza su compatibilidad. Aquí aparecerán los motores adecuados.")
+                    Text(if (analyzing) "Preparando la herramienta…" else "Selecciona una herramienta", fontWeight = FontWeight.SemiBold)
+                    Text(if (analyzing) "Estamos fijando una versión exacta del repositorio antes de ejecutar." else "Busca cualquier repositorio en Explorar o selecciónalo desde Guardadas.")
                 }
             }
         } else {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(repository.fullName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Ruta recomendada: " + inspection.report.route, color = MaterialTheme.colorScheme.primary)
-                    Text("Versión inspeccionada: " + inspection.commitSha.take(12), style = MaterialTheme.typography.labelSmall)
-                    Text(
-                        "Tecnologías: " + inspection.project.technologies.ifEmpty { setOf("No identificadas") }.joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    Text("Versión fijada: " + inspection.commitSha.take(12), style = MaterialTheme.typography.labelSmall)
+                    Text("La aplicación intentará ejecutar el proyecto automáticamente; no necesitas seleccionar el lenguaje ni el archivo de inicio.")
                     Button(
                         onClick = {
                             confirmation = TermuxCommandPlanner.prepareRepository(repository.fullName, inspection.commitSha)
@@ -900,11 +894,11 @@ private fun RunScreen(
                         )
                     }
 
-                    if (remoteConnected && remoteRuntime != null && entrypoint != null) {
+                    if (remoteConnected) {
                         HorizontalDivider()
                         Text("Ejecución en el PC", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "Runtime: " + remoteRuntime + " · Entrada: " + entrypoint,
+                            "Inicio automático: el PC detectará el manifiesto, preparará el entorno elegido y ejecutará el punto de inicio del proyecto.",
                             style = MaterialTheme.typography.bodySmall
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -933,7 +927,7 @@ private fun RunScreen(
                             Column(Modifier.weight(1f)) {
                                 Text("Preparar dependencias detectadas", fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "Disponible por ahora para wheels Python, npm sin scripts de instalación y módulos Go. Requiere red autorizada; otros ecosistemas necesitarán preparación manual.",
+                                    "Instalación automática disponible para los gestores de paquetes que tengan adaptador. Requiere red autorizada y puede ejecutar código de construcción dentro del contenedor.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -943,7 +937,7 @@ private fun RunScreen(
                             onClick = { remoteConfirmation = true },
                             enabled = !remoteBusy
                         ) {
-                            Text("Enviar al PC para ejecutar")
+                            Text("Ejecutar herramienta automáticamente")
                         }
                         if (remoteJob != null) {
                             Text("Trabajo: " + remoteJob!!.id.take(8) + " · " + remoteJob!!.status,
@@ -1008,7 +1002,7 @@ private fun RunScreen(
                         }
                     } else if (remoteConnected) {
                         Text(
-                            "El agente está conectado, pero este repositorio no tiene una entrada de CLI reconocida por los runtimes del PC. Las aplicaciones de escritorio, CUDA y otros sistemas especiales necesitan adaptadores adicionales.",
+                            "El agente está conectado. Al pulsar ejecutar intentará detectar automáticamente el sistema de inicio del proyecto.",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -1075,7 +1069,7 @@ private fun RunScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(repository?.fullName ?: "", fontWeight = FontWeight.SemiBold)
                     Text("Commit: " + (inspection?.commitSha ?: "").take(12))
-                    Text("Runtime: " + (remoteRuntime ?: "") + " · Archivo: " + (entrypoint ?: ""))
+                    Text("Modo: detección automática del proyecto y ejecución en el PC.")
                     Text("Red: " + if (remoteAllowNetwork) "permitida" else "desactivada")
                     Text("Instalar dependencias: " + if (remoteInstallDependencies) "sí" else "no")
                     Text("Límites iniciales: 5 minutos, 1 GB de RAM y 1 CPU.")
