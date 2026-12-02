@@ -1,6 +1,6 @@
 # GitHub Universal PC Agent
 
-Agente autoalojado opcional para ejecutar CLI de proyectos GitHub en el PC propio. No utiliza un servidor de pago.
+Agente autoalojado para descargar y ejecutar herramientas CLI de GitHub en el PC propio. GitHub Universal le envía el repositorio y el commit fijado; el agente detecta el sistema del proyecto y prepara el comando de inicio. No utiliza un servidor de pago.
 
 ## Requisitos
 
@@ -24,9 +24,9 @@ No reenvíes este puerto a internet. Usa únicamente una LAN de confianza o una 
 
 ## Runtimes CLI predefinidos
 
-Python, Node.js, Java, Go, Rust/Cargo, C/C++, PHP, Ruby, Perl, Lua, Bash, R, Julia, Dart, Swift y .NET.
+Python, Node.js/TypeScript, Java, Maven, Gradle, Go, Rust/Cargo, C/C++, PHP/Composer, Ruby/Bundler, Perl, Lua, Bash, R, Julia, Dart, Swift, .NET y WebAssembly/WASI.
 
-Se usan imágenes predefinidas, no imágenes Docker elegidas por el repositorio. No se construyen Dockerfiles del proyecto ni se ejecutan hooks. La instalación de dependencias requiere activar el control explícito en la app y autorizar red para ese trabajo. Los preparadores iniciales son: pip con wheels binarios solamente, npm con scripts de ciclo de vida desactivados y go mod download. Los proyectos que necesiten NuGet, pub, paquetes Julia/R, SwiftPM, gems, CPAN, Composer u otros pasos no contemplados deben prepararse manualmente; no se ejecutan silenciosamente.
+Se usan imágenes predefinidas, no imágenes Docker elegidas por el repositorio. No se construyen Dockerfiles del proyecto ni se ejecutan hooks. La instalación de dependencias requiere activar el control explícito en la app y autorizar red para ese trabajo. Los adaptadores de preparación cubren pip, npm (scripts de ciclo de vida desactivados), Go modules, Cargo, Bundler, Dart pub, SwiftPM, NuGet, Julia, Composer, Maven y Gradle. La preparación requiere activar el control explícito en la app y autorizar red para ese trabajo. El agente no ejecuta hooks npm ni scripts ocultos de instalación.
 
 Apps WPF/WinForms, GUI Windows/macOS, Xcode/iOS, CUDA/GPU, módulos de kernel y servicios que requieren un host dedicado no están cubiertos por este runner CLI.
 
@@ -53,7 +53,7 @@ Docker/container limita la exposición, pero no es aislamiento absoluto frente a
 - GET /v1/jobs/{id}/files: manifiesto de archivos generados.
 - GET /v1/jobs/{id}/file?path=...: descargar archivo verificado.
 
-Los jobs especifican repo, commit SHA, runtime, entrypoint, args, timeout, RAM, CPU y permiso de red. El agente valida rutas y runtime antes de crear el comando.
+Los jobs especifican repo, commit SHA, args, timeout, RAM, CPU y permiso de red. La app usa `runtime=auto` y `entrypoint=AUTO`; el agente detecta manifiestos, elige un motor y un comando de inicio. También admite trabajos con runtime y entrada explícitos para pruebas o integraciones.
 
 ## Pruebas
 
