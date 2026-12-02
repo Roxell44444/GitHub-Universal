@@ -234,6 +234,7 @@ test("automatic runner finds Python CLI entrypoints and prepares dependencies on
   try {
     fs.writeFileSync(path.join(directory, "pyproject.toml"), "[project]\nname='sample'\n");
     fs.writeFileSync(path.join(directory, "requirements.txt"), "requests==2.32.0\n");
+    fs.mkdirSync(path.join(directory, "src"), { recursive: true });
     fs.writeFileSync(path.join(directory, "src", "main.py"), "print('ok')\n");
     const plan = detectRuntimeCommand(directory, [
       "pyproject.toml", "requirements.txt", "src/main.py"
