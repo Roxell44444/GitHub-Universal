@@ -169,7 +169,11 @@ object TermuxCommandPlanner {
             if [ ! -d "${'$'}destination" ]; then
               rm -rf "${'$'}staging"
               mkdir -p "${'$'}staging"
-              curl --fail --location --retry 2 --connect-timeout 20 --max-time 180 "$archiveUrl" -o "${'$'}archive"
+              curl --fail --location --retry 2 --connect-timeout 20 --max-time 180 --max-filesize 268435456 "$archiveUrl" -o "${'$'}archive"
+              if unzip -Z1 "${'$'}archive" | awk -F/ '{ for (i=1; i<=NF; i++) if ($i==".." || $i==".") bad=1 } END { exit bad ? 0 : 1 }'; then
+                echo "El archivo contiene rutas no válidas." >&2
+                exit 26
+              fi
               unzip -q "${'$'}archive" -d "${'$'}staging"
               root_dir="$(find "${'$'}staging" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
               if [ -z "${'$'}root_dir" ]; then
