@@ -300,26 +300,31 @@ export function detectRuntimeCommand(sourceDirectory, trackedPaths, args = [], o
   if (has("requirements.txt") || has("pyproject.toml") || has("setup.py")) {
     if (has("pyproject.toml")) {
       const pyproject = fs.readFileSync(path.join(sourceDirectory, "pyproject.toml"), "utf8");
-      const scriptsSection = pyproject.match(/^\\[project\\.scripts\\]\\s*$([\\s\\S]*?)(?=^\\[|$)/m)?.[1] || "";
-      const entries = scriptsSection.split(/\\r?\\n/);
-      for (const line of entries) {
-        const script = line.match(/^\\s*(?:["']([^"']+)["']|([A-Za-z0-9_.-]+))\\s*=\\s*["']([A-Za-z_][A-Za-z0-9_.]*(?::[A-Za-z_][A-Za-z0-9_.]*)?)["']\\s*(?:#.*)?$/);
+      const pyprojectLines = pyproject.split(/\r?\n/);
+      const sectionStart = pyprojectLines.findIndex((line) => /^\s*\[project\.scripts\]\s*(?:#.*)?$/.test(line));
+      const scriptsSection = [];
+      if (sectionStart >= 0) {
+        for (let index = sectionStart + 1; index < pyprojectLines.length; index += 1) {
+          if (/^\s*\[[^\]]+\]\s*$/.test(pyprojectLines[index])) break;
+          scriptsSection.push(pyprojectLines[index]);
+        }
+      }
+      for (const line of scriptsSection) {
+        const script = line.match(/^\s*(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_.-]+))\s*=\s*["']([A-Za-z_][A-Za-z0-9_.]*(?:\.[A-Za-z_][A-Za-z0-9_.]*)*):([A-Za-z_][A-Za-z0-9_.]*(?:\.[A-Za-z_][A-Za-z0-9_.]*)*)["']\s*(?:#.*)?$/);
         if (!script) continue;
-        const target = script[3].split(":");
-        const moduleName = target[0];
-        const callable = target[1] || "";
+        const moduleName = script[4];
+        const callable = script[5];
         if (!/^[A-Za-z_][A-Za-z0-9_.]*$/.test(moduleName) ||
-            (callable && !/^[A-Za-z_][A-Za-z0-9_.]*$/.test(callable))) continue;
-        const pythonCode = "import importlib,sys; _f=importlib.import_module(" +
-          JSON.stringify(moduleName) + "); " +
-          (callable ? "exec('_f='+repr(_f)); " : "") +
-          "sys.exit(getattr(_f," + JSON.stringify(callable.split(".")[0]) + ")())";
+            !/^[A-Za-z_][A-Za-z0-9_.]*$/.test(callable)) continue;
+        const callChain = callable.split(".").map((part) =>
+          "_value=getattr(_value," + JSON.stringify(part) + ")").join(";");
+        const pythonCode = "import importlib,sys; _value=importlib.import_module(" +
+          JSON.stringify(moduleName) + "); " + callChain + "; sys.exit(_value())";
         const command = ["python", "-c", pythonCode, ...args];
         const runtime = createRuntimeCommand("python", "src/main.py", args, manifests, options);
         return { ...runtime, command, runtimeName: "python", entrypoint: "pyproject.toml" };
       }
-    }
-    const packageMain = choose(["src/__main__.py", "__main__.py", "main.py", "app.py", "src/main.py", "src/app.py", "app/main.py"], (value) => /\\.py$/i.test(value));
+    const packageMain = choose(["src/__main__.py", "__main__.py", "main.py", "app.py", "src/main.py", "src/app.py", "app/main.py"], (value) => /\.py$/i.test(value));
     if (packageMain) return { ...createRuntimeCommand("python", packageMain, args, manifests, options), runtimeName: "python", entrypoint: packageMain };
   }
   if (has("go.mod")) return { ...createRuntimeCommand("go", "go.mod", args, manifests, options), runtimeName: "go", entrypoint: "go.mod" };
