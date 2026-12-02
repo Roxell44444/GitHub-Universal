@@ -150,9 +150,9 @@ object TermuxCommandPlanner {
     ): TermuxCommandSpec {
         val parts = validateRepository(fullName)
         require(shaPattern.matches(commitSha)) { "El commit del repositorio no es válido." }
-        require(args.size <= 20 && args.all { it.length <= 1024 && !it.contains('\u0000') }) {
-            "Los parámetros superan los límites permitidos."
-        }
+        require(args.size <= 20 && args.all {
+            it.length <= 1024 && !it.contains('\u0000')
+        }) { "Los parámetros superan los límites permitidos." }
 
         val slug = parts[0] + "_" + parts[1] + "_" + commitSha.take(12)
         val archiveUrl = "https://codeload.github.com/" + parts[0] + "/" + parts[1] + "/zip/" + commitSha
@@ -166,25 +166,33 @@ object TermuxCommandPlanner {
             command -v unzip >/dev/null 2>&1 || pkg install -y unzip
             mkdir -p "$TERMUX_HOME/.downloads"
 
-            if [ ! -d "${'$'}destination" ]; then
-              rm -rf "${'$'}staging"
-              mkdir -p "${'$'}staging"
-              curl --fail --location --retry 2 --connect-timeout 20 --max-time 180 --max-filesize 268435456 "$archiveUrl" -o "${'$'}archive"
-              if unzip -Z1 "${'$'}archive" | awk -F/ '{ for (i=1; i<=NF; i++) if (${' } END { exit bad ? 0 : 1 }'; then
+            if [ ! -d "$destination" ]; then
+              rm -rf "$staging"
+              mkdir -p "$staging"
+              curl --fail --location --retry 2 --connect-timeout 20 --max-time 180 --max-filesize 268435456 "$archiveUrl" -o "$archive"
+
+              if unzip -Z1 "$archive" | while IFS= read -r entry; do
+                case "$entry" in
+                  /*|../*|*/../*|*/..|./*|*/./*|*/.) exit 1 ;;
+                esac
+              done; then
+                :
+              else
                 echo "El archivo contiene rutas no válidas." >&2
                 exit 26
               fi
-              unzip -q "${'$'}archive" -d "${'$'}staging"
-              root_dir="$(find "${'$'}staging" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
-              if [ -z "${'$'}root_dir" ]; then
+
+              unzip -q "$archive" -d "$staging"
+              root_dir="$(find "$staging" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+              if [ -z "$root_dir" ]; then
                 echo "El archivo del repositorio no contiene una carpeta raíz válida." >&2
                 exit 20
               fi
-              mv "${'$'}root_dir" "${'$'}destination"
-              rm -rf "${'$'}staging" "${'$'}archive"
+              mv "$root_dir" "$destination"
+              rm -rf "$staging" "$archive"
             fi
 
-            cd "${'$'}destination"
+            cd "$destination"
             echo "Proyecto: $fullName"
             echo "Commit: $commitSha"
             echo "Preparando el entorno y ejecutando la herramienta..."
@@ -203,8 +211,21 @@ object TermuxCommandPlanner {
                 else
                   npm install
                 fi
-                npm start -- "$@"
+                has_start="$(node -e 'const p=require("./package.json"); process.stdout.write(p.scripts && p.scripts.start ? "yes" : "no")')"
+                if [ "$has_start" = "yes" ]; then
+                  npm start -- "$@"
+                elif [ -f index.js ]; then
+                  node index.js "$@"
+                elif [ -f main.js ]; then
+                  node main.js "$@"
+                elif [ -f server.js ]; then
+                  node server.js "$@"
+                else
+                  echo "Se instalaron las dependencias Node, pero no hay un comando start ni un archivo principal conocido." >&2
+                  exit 21
+                fi
               fi
+
             elif [ -f requirements.txt ] || [ -f pyproject.toml ] || [ -f setup.py ]; then
               pkg install -y python
               python -m venv .venv
@@ -219,31 +240,35 @@ object TermuxCommandPlanner {
               elif [ -f app.py ]; then
                 python app.py "$@"
               elif [ -f src/main.py ]; then
-                PYTHONPATH="${'$'}PWD/src:${'$'}PWD" python src/main.py "$@"
+                PYTHONPATH="$PWD/src:$PWD" python src/main.py "$@"
               elif [ -f __main__.py ]; then
                 python __main__.py "$@"
               else
                 script_name="$(python -c 'import pathlib,tomllib; p=pathlib.Path("pyproject.toml"); d=tomllib.loads(p.read_text()) if p.exists() else {}; s=d.get("project",{}).get("scripts",{}); print(next(iter(s), ""))')"
-                if [ -n "${'$'}script_name" ] && [ -x ".venv/bin/${'$'}script_name" ]; then
-                  ".venv/bin/${'$'}script_name" "$@"
+                if [ -n "$script_name" ] && [ -x ".venv/bin/$script_name" ]; then
+                  ".venv/bin/$script_name" "$@"
                 else
                   echo "No se encontró un punto de inicio Python automático." >&2
-                  exit 21
+                  exit 22
                 fi
               fi
+
             elif [ -f go.mod ]; then
               pkg install -y golang
               go mod download
               go run . "$@"
+
             elif [ -f Cargo.toml ]; then
               pkg install -y rust
               cargo run -- "$@"
+
             elif [ -f composer.json ]; then
               pkg install -y php composer
               composer install
               if [ -f index.php ]; then php index.php "$@"
               elif [ -f main.php ]; then php main.php "$@"
-              else echo "No se encontró index.php o main.php." >&2; exit 22; fi
+              else echo "No se encontró index.php o main.php." >&2; exit 23; fi
+
             elif [ -f Gemfile ]; then
               pkg install -y ruby
               gem install bundler
@@ -251,24 +276,38 @@ object TermuxCommandPlanner {
               if [ -f main.rb ]; then bundle exec ruby main.rb "$@"
               elif [ -f bin/console ]; then bundle exec ./bin/console "$@"
               elif [ -f bin/tool ]; then bundle exec ./bin/tool "$@"
-              else echo "No se encontró un punto de inicio Ruby automático." >&2; exit 23; fi
+              else echo "No se encontró un punto de inicio Ruby automático." >&2; exit 24; fi
+
             elif [ -f Makefile ] || [ -f makefile ]; then
               pkg install -y make clang
-              if grep -Eq '^run[[:space:]]*:' Makefile 2>/dev/null; then make run "$@"
-              elif grep -Eq '^run[[:space:]]*:' makefile 2>/dev/null; then make -f makefile run "$@"
-              elif [ -f makefile ]; then make -f makefile "$@"
-              else make "$@"; fi
+              if [ -f Makefile ] && grep -Eq '^run[[:space:]]*:' Makefile; then
+                make run "$@"
+              elif [ -f makefile ] && grep -Eq '^run[[:space:]]*:' makefile; then
+                make -f makefile run "$@"
+              elif [ -f Makefile ]; then
+                make "$@"
+              else
+                make -f makefile "$@"
+              fi
+
             elif [ -f CMakeLists.txt ]; then
               pkg install -y cmake clang make
               cmake -S . -B .ghu-build
               cmake --build .ghu-build --parallel 2
-              target="$(sed -nE 's/^[[:space:]]*add_executable[[:space:]]*\([[:space:]]*([A-Za-z0-9_.+-]+).*/\1/p' CMakeLists.txt | head -n 1)"
-              if [ -n "${'$'}target" ] && [ -x ".ghu-build/${'$'}target" ]; then ".ghu-build/${'$'}target" "$@"
-              else echo "El proyecto se compiló, pero no se pudo determinar qué ejecutable iniciar." >&2; exit 24; fi
+              executable="$(find .ghu-build -type f -perm /111 ! -name '*.so*' -print | head -n 1)"
+              if [ -n "$executable" ]; then
+                "$executable" "$@"
+              else
+                echo "El proyecto se compiló, pero no se encontró un ejecutable." >&2
+                exit 25
+              fi
+
             elif [ -f run.sh ]; then
               bash run.sh "$@"
             elif [ -f start.sh ]; then
               bash start.sh "$@"
+            elif [ -f cli.sh ]; then
+              bash cli.sh "$@"
             elif [ -f main.py ]; then
               pkg install -y python
               python main.py "$@"
@@ -305,13 +344,11 @@ object TermuxCommandPlanner {
             elif [ -f Main.java ]; then
               pkg install -y openjdk-21
               java Main.java "$@"
-            elif [ -f cli.sh ]; then
-              bash cli.sh "$@"
             else
               echo "No se encontró un inicio automático compatible con Termux. Prueba el ejecutor del PC." >&2
-              exit 25
+              exit 27
             fi
-                """.trimIndent()
+        """.trimIndent()
 
         return TermuxCommandSpec(
             executablePath = TERMUX_BASH,
