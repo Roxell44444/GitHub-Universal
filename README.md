@@ -1,6 +1,6 @@
-# GitHub Universal — Android 0.6.x
+# GitHub Universal — Android 0.7.x
 
-GitHub Universal es un centro Android para descubrir proyectos de GitHub, analizar qué necesitan, prepararlos y enviarlos al motor de ejecución apropiado. La aplicación evita pedir comandos al usuario en los flujos habituales y muestra cuándo un proyecto requiere otro sistema operativo o un PC.
+GitHub Universal es una plataforma Android orientada a **ejecutar herramientas y proyectos de GitHub**. El usuario selecciona un repositorio y la aplicación fija una versión exacta del código; después el agente del PC detecta el sistema de inicio y prepara el entorno de ejecución sin exigir que el usuario elija manualmente lenguaje, runtime o archivo principal. El catálogo y el diagnóstico son internos: la experiencia principal es ejecutar, ver la salida y recuperar los archivos generados.
 
 ## Funciones actuales
 
@@ -8,9 +8,10 @@ GitHub Universal es un centro Android para descubrir proyectos de GitHub, analiz
 - Inspección estática de README, árbol y manifiestos; se fija el análisis a un commit SHA.
 - Detección de Python, Node.js, JVM, Rust, Go, C/C++, PHP, Ruby, Perl, Lua, Shell, R, Julia, Dart, Swift, .NET, WebAssembly y Docker/OCI.
 - Diagnóstico básico del teléfono (Android, ABI, núcleos, RAM y almacenamiento).
-- Clasificación explicable entre Android/Termux, PC remoto, solo escritorio y revisión manual.
-- Preparación de proyectos en Termux y lanzadores para entradas conocidas.
-- Agente PC autoalojado, opcional, que usa Docker para ejecutar CLI en contenedores con límites de recursos.
+- Selección automática del sistema de inicio a partir de manifiestos y archivos del repositorio.
+- Ejecución directa en Termux cuando la entrada local se reconoce, o despacho automático al agente PC.
+- Agente PC autoalojado que prepara y ejecuta proyectos CLI en contenedores con límites de recursos.
+- Preparación opcional de dependencias mediante adaptadores de paquetes, solo con autorización de red.
 - Consulta y descarga de archivos generados, con validación de rutas, tamaño y SHA-256.
 - Pruebas Kotlin/Node y compilación de APK mediante GitHub Actions.
 
@@ -26,15 +27,16 @@ La carpeta pc-agent/ contiene un agente autoalojado para Windows/macOS/Linux con
 
 Los trabajos se fijan a un commit SHA, se ejecutan sin red por defecto, dentro de una imagen permitida, con el código fuente en solo lectura y copia temporal escribible, límites de CPU/memoria/procesos/tiempo y directorio de salida separado. La red se permite únicamente con consentimiento explícito. Se recuperan hasta 250 archivos y 100 MiB de artefactos, retenidos hasta 24 horas en el PC.
 
-El agente PC es CLI, no una máquina virtual de escritorio: no ejecuta aplicaciones GUI Windows/macOS, no proporciona GPU CUDA por defecto, ni hace pasar un contenedor Linux por Windows o macOS. Los proyectos pueden necesitar dependencias que todavía no estén en la imagen; la instalación automática de paquetes del repositorio no se ejecuta silenciosamente.
+El modo automático reconoce patrones de proyectos habituales (Node/npm, Python, Go, Rust/Cargo, .NET, Ruby, Dart, Swift, Julia y WebAssembly, además de entradas CLI sencillas). La preparación de dependencias está conectada a adaptadores específicos; no se ejecutan silenciosamente y requieren que el usuario autorice acceso a la red. La ejecución de scripts de instalación de npm se mantiene desactivada por defecto.
 
-### Todavía no integrado como motor completo
-- Runtime WebAssembly/WASI.
-- PC agent con GUI/streaming de escritorio.
+El agente PC es un ejecutor CLI, no una máquina virtual universal de escritorio: todavía no ejecuta aplicaciones GUI Windows/macOS, no proporciona GPU CUDA por defecto, ni convierte un contenedor Linux en Windows o macOS. Dockerfiles/Compose de terceros, controladores, módulos de kernel, hardware conectado y proyectos con procesos de instalación especiales necesitan motores propios. La meta es ampliar progresivamente los adaptadores de ejecución, no prometer que cualquier repositorio funcionará sin importar sus requisitos.
+
+### Motores pendientes de integrar
+- PC agent con GUI y streaming de escritorio.
 - Adaptador GPU/CUDA y dispositivos físicos.
-- Ejecución de Dockerfiles/Compose definidos por terceros.
-- Aislamiento fuerte dentro del propio Android.
-- Instalación automática universal de dependencias y servicios auxiliares.
+- Ejecución aislada de Dockerfiles/Compose definidos por terceros.
+- Aislamiento fuerte de procesos Linux dentro del propio Android.
+- Adaptadores adicionales para gestores de paquetes, servicios, bases de datos y herramientas que requieran configuración especial.
 
 El analizador es heurístico: no es antivirus, auditoría de seguridad ni garantía de compatibilidad.
 
