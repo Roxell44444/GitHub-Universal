@@ -288,7 +288,7 @@ test("automatic runner builds and launches a CMake executable in the toolbox", (
     assert.equal(plan.entrypoint, "CMakeLists.txt");
     assert.equal(plan.image, "github-universal/toolbox:0.7.0");
     assert.ok(plan.command.join(" ").includes("cmake --build /tmp/ghu-build"));
-    assert.ok(plan.command.join(" ").includes("/tmp/ghu-build/\\\"sample\\\""));
+    assert.ok(plan.command.join(" ").includes("/tmp/ghu-build/'sample'"));
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
