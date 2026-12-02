@@ -8,9 +8,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     autoconf automake libtool meson \
     && rm -rf /var/lib/apt/lists/*
 
-RUN useradd --uid 65534 --no-create-home --shell /usr/sbin/nologin runner \
-    && mkdir -p /workspace /tmp \
-    && chown -R 65534:65534 /workspace /tmp
+RUN mkdir -p /workspace /tmp \
+    && chmod 1777 /tmp \
+    && chown -R 65534:65534 /workspace
 
 USER 65534:65534
 WORKDIR /workspace
