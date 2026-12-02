@@ -324,6 +324,7 @@ export function detectRuntimeCommand(sourceDirectory, trackedPaths, args = [], o
         const runtime = createRuntimeCommand("python", "src/main.py", args, manifests, options);
         return { ...runtime, command, runtimeName: "python", entrypoint: "pyproject.toml" };
       }
+    }
     const packageMain = choose(["src/__main__.py", "__main__.py", "main.py", "app.py", "src/main.py", "src/app.py", "app/main.py"], (value) => /\.py$/i.test(value));
     if (packageMain) return { ...createRuntimeCommand("python", packageMain, args, manifests, options), runtimeName: "python", entrypoint: packageMain };
   }
