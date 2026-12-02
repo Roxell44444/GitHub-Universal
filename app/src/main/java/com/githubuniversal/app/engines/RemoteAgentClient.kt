@@ -218,18 +218,22 @@ object RemoteAgentClient {
         commitSha: String,
         runtime: String,
         entrypoint: String,
+        args: List<String> = emptyList(),
         allowNetwork: Boolean = false,
         installDependencies: Boolean = false,
         timeoutSeconds: Int = 300,
         memoryMiB: Int = 1024,
         cpus: Double = 1.0
     ): RemoteAgentJob = withContext(Dispatchers.IO) {
+        require(args.size <= 20 && args.all { it.length <= 1024 && !it.contains('\u0000') }) {
+            "Los parámetros superan los límites permitidos."
+        }
         val body = JSONObject()
             .put("repo", repo)
             .put("sha", commitSha)
             .put("runtime", runtime)
             .put("entrypoint", entrypoint)
-            .put("args", JSONArray())
+            .put("args", JSONArray().apply { args.forEach { put(it) } })
             .put("allowNetwork", allowNetwork)
             .put("installDependencies", installDependencies)
             .put("timeoutSeconds", timeoutSeconds)
