@@ -87,7 +87,7 @@ test("rejects unapproved images and dangerous resource values", () => {
 test("supports R Julia Dart and Swift entrypoints using fixed runtime images", () => {
   const cases = [
     ["r", "analysis/main.R", ["Rscript", "--vanilla", "analysis/main.R"]],
-    ["julia", "src/main.jl", ["julia", "--startup-file=no", "src/main.jl"]],
+    ["julia", "src/main.jl", ["julia", "--project=.", "--startup-file=no", "src/main.jl"]],
     ["dart", "bin/main.dart", ["dart", "run", "bin/main.dart"]],
     ["swift", "Sources/main.swift", ["swift", "Sources/main.swift"]]
   ];
@@ -333,6 +333,40 @@ test("automatic runner resolves a Python pyproject console script", () => {
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("Node runner chooses the matching lockfile package manager", () => {
+  const npm = createRuntimeCommand(
+    "node", "main.js", [], ["package.json", "package-lock.json"], { installDependencies:true }
+  );
+  assert.deepEqual(npm.setupCommands[0], [
+    "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"
+  ]);
+
+  const pnpm = createRuntimeCommand(
+    "node", "main.js", [], ["package.json", "pnpm-lock.yaml"], { installDependencies:true }
+  );
+  assert.deepEqual(pnpm.setupCommands[0], [
+    "corepack", "pnpm", "install", "--ignore-scripts"
+  ]);
+
+  const yarn = createRuntimeCommand(
+    "node", "main.js", [], ["package.json", "yarn.lock"], { installDependencies:true }
+  );
+  assert.deepEqual(yarn.setupCommands[0], [
+    "corepack", "yarn", "install", "--ignore-scripts"
+  ]);
+});
+
+test("Ruby tools run under Bundler when a Gemfile is present", () => {
+  const command = createRuntimeCommand(
+    "ruby", "bin/tool", [], ["Gemfile"], { installDependencies:true }
+  );
+  assert.deepEqual(command.command, ["bundle", "exec", "ruby", "bin/tool"]);
+  assert.deepEqual(command.setupCommands, [
+    ["bundle", "config", "set", "path", "/tmp/bundle"],
+    ["bundle", "install", "--jobs", "4", "--retry", "2"]
+  ]);
 });
 
 test("Python project script dependencies are installed only after network opt-in", () => {
