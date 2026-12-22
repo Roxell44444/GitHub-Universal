@@ -731,15 +731,15 @@ async function handleRequest(request, response, manager, dshManager, token) {
 
   if (request.method === "GET" && url.pathname === "/v1/dsh/status") {
     const status = inspectDeepSeekHarness();
+    const taskUnavailable = dshManager.availability();
     return sendJson(response, 200, {
       ...status,
       taskExecution: {
+        available: taskUnavailable === null,
         enabled: process.env.GHU_DSH_ENABLED === "true",
         configuredHome: Boolean(process.env.GHU_DSH_HOME),
         nodeSupported: supportsDshNode(process.versions.node),
-        message: process.env.GHU_DSH_ENABLED === "true"
-          ? "Las tareas SDK requieren GHU_DSH_HOME configurado y un runtime Node compatible."
-          : "Activa DeepSeek Harness explícitamente en el PC para habilitar tareas."
+        message: taskUnavailable || "El ejecutor SDK está configurado; las tareas se ejecutan en workspaces temporales y requieren aprobación individual."
       }
     });
   }
