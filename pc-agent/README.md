@@ -63,3 +63,26 @@ Los jobs especifican repo, commit SHA, args, timeout, RAM, CPU y permiso de red.
 - node --check src/agent.mjs
 
 Las pruebas verifican el validador, comandos allowlisted, política Docker y filtrado/verificación de artefactos. No sustituyen una auditoría de seguridad ni pruebas en un PC real con Docker.
+
+
+## DeepSeek Harness (integración experimental)
+
+GitHub Universal incluye un preflight de solo lectura para detectar DeepSeek Harness. No se instala ni se inicia automáticamente.
+
+Para habilitar la detección en el PC:
+- Instala una versión compatible de Node.js: `^24.22.3` o `>=26.13.1` (requisito actual del CLI DSH).
+- Instala/configura DeepSeek Harness siguiendo su documentación oficial.
+- Define `GHU_DSH_ENABLED=true`.
+- Opcional: `GHU_DSH_BIN` para indicar la ruta al ejecutable `dsh`.
+- Opcional: `GHU_DSH_HOME` para definir un directorio DSH separado y dedicado.
+
+Endpoint autenticado:
+- `GET /v1/dsh/status`: indica si DSH está desactivado, si falta Node compatible, si no se encuentra el CLI o si está listo para configuración.
+
+Este primer adaptador solo ejecuta `dsh --version`; no arranca agentes, no instala plugins, no lee claves de proveedor y no ejecuta código de repositorios. El estado `ready-for-configuration` no significa que el modelo/proveedor esté configurado ni que las tareas de programación estén habilitadas.
+
+### Siguiente integración
+
+La vía oficial recomendada es `@deepseek-ai/dsh-sdk-client`, que controla un runtime DSH por JSON-RPC sobre stdio. El siguiente módulo deberá fijar el workspace a un commit SHA, utilizar un `dshHome` aislado, gestionar aprobaciones explícitas, devolver diffs para revisión y nunca fusionar cambios automáticamente.
+
+**Seguridad:** DeepSeek Harness se declara software experimental sin auditoría de seguridad. No le concedas acceso a credenciales personales ni a directorios privados. Prefiere un PC dedicado o entorno desechable, revisa plugins y mantén la aprobación humana de comandos y operaciones de red.
