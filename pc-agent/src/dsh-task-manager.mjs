@@ -12,7 +12,7 @@ const MAX_TASKS = 1;
 const MAX_DIFF_CHARS = 512 * 1024;
 const TASK_TTL_MS = 24 * 60 * 60 * 1000;
 
-function run(command, args, cwd, timeoutMs = 120_000) {
+function run(command, args, cwd, timeoutMs = 120_000, task = null) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       cwd, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
@@ -25,9 +25,11 @@ function run(command, args, cwd, timeoutMs = 120_000) {
       }
     });
     let stdout = "", stderr = "", settled = false;
+    if (task) task.child = child;
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
+      if (task) task.child = null;
       child.kill("SIGTERM");
       setTimeout(() => child.kill("SIGKILL"), 2000).unref?.();
       reject(new Error(command + " timed out"));
@@ -37,11 +39,11 @@ function run(command, args, cwd, timeoutMs = 120_000) {
     child.stderr.on("data", (chunk) => { if (stderr.length < 16_000) stderr += chunk.toString().slice(0, 16_000 - stderr.length); });
     child.once("error", (error) => {
       if (settled) return;
-      settled = true; clearTimeout(timer); reject(error);
+      settled = true; clearTimeout(timer); if (task) task.child = null; reject(error);
     });
     child.once("close", (code) => {
       if (settled) return;
-      settled = true; clearTimeout(timer);
+      settled = true; clearTimeout(timer); if (task) task.child = null;
       if (code !== 0) reject(new Error(command + " failed: " + stderr.slice(-3000)));
       else resolve(stdout);
     });
@@ -54,7 +56,7 @@ function publicTask(task) {
     createdAt: task.createdAt, startedAt: task.startedAt || null,
     completedAt: task.completedAt || null, error: task.error || null,
     finalResponse: task.finalResponse || "", finishReason: task.finishReason || null,
-    eventCount: task.eventCount || 0,
+    eventCount: task.eventCount || 0, lastEvent: task.lastEvent || null,
     pendingApprovals: [...task.approvals.values()].filter((item) => item.status === "pending")
       .map(({ id, toolName, reason, createdAt }) => ({ id, toolName, reason, createdAt }))
   };
@@ -134,10 +136,10 @@ export class DshTaskManager {
     task.workspace = workspace;
     task.status = "preparing";
     try {
-      await run("git", ["init", "--quiet"], workspace);
-      await run("git", ["-c", "protocol.file.allow=never", "remote", "add", "origin", "https://github.com/" + task.repo + ".git"], workspace);
-      await run("git", ["-c", "protocol.file.allow=never", "fetch", "--depth=1", "--no-recurse-submodules", "origin", task.sha], workspace, 180_000);
-      await run("git", ["checkout", "--quiet", "--detach", "FETCH_HEAD"], workspace);
+      await run("git", ["init", "--quiet"], workspace, 120_000, task);
+      await run("git", ["-c", "protocol.file.allow=never", "remote", "add", "origin", "https://github.com/" + task.repo + ".git"], workspace, 120_000, task);
+      await run("git", ["-c", "protocol.file.allow=never", "fetch", "--depth=1", "--no-recurse-submodules", "origin", task.sha], workspace, 180_000, task);
+      await run("git", ["checkout", "--quiet", "--detach", "FETCH_HEAD"], workspace, 120_000, task);
       const actual = (await run("git", ["rev-parse", "HEAD"], workspace)).trim().toLowerCase();
       if (actual !== task.sha) throw new Error("Fetched repository did not match the requested commit SHA.");
       await run("git", ["remote", "remove", "origin"], workspace);
@@ -209,6 +211,7 @@ export class DshTaskManager {
         approval.resolve(false);
       }
     }
+    if (task.child) task.child.kill("SIGTERM");
     if (task.harness) await task.harness.close().catch(() => {});
     return publicTask(task);
   }
