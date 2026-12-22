@@ -10,6 +10,7 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 import { validateJobRequest } from "./validation.mjs";
+import { inspectDeepSeekHarness } from "./dsh-adapter.mjs";
 import { RUNTIMES, createRuntimeCommand, detectRuntimeCommand, buildDockerArgs } from "./runtime-catalog.mjs";
 import { selectLinuxReleaseAsset, createReleaseRuntime } from "./release-assets.mjs";
 import {
@@ -725,6 +726,10 @@ async function handleRequest(request, response, manager, token) {
 
   if (!authorize(request, token)) {
     return sendJson(response, 401, { error: "Unauthorized" });
+  }
+
+  if (request.method === "GET" && url.pathname === "/v1/dsh/status") {
+    return sendJson(response, 200, inspectDeepSeekHarness());
   }
 
   if (request.method === "GET" && url.pathname === "/v1/engines") {
