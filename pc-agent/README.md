@@ -67,43 +67,41 @@ Las pruebas verifican el validador, comandos allowlisted, política Docker y fil
 
 ## DeepSeek Harness (integración experimental)
 
-GitHub Universal incluye un preflight de solo lectura para detectar DeepSeek Harness. No se instala ni se inicia automáticamente.
+El agente PC incluye una integración opcional con DeepSeek Harness. El runtime se ejecuta en el PC; Android actúa como panel de control.
 
-Para habilitar la detección en el PC:
-- Instala una versión compatible de Node.js: `^24.22.3` o `>=26.13.1` (requisito actual del CLI DSH).
-- Instala/configura DeepSeek Harness siguiendo su documentación oficial.
+### Requisitos y configuración
+
+- Node.js compatible con el runtime DSH.
+- Ejecuta `npm install` y luego `npm start` dentro de `pc-agent`. El script de npm añade los ejecutables locales al PATH.
 - Define `GHU_DSH_ENABLED=true`.
-- Opcional: `GHU_DSH_BIN` para indicar la ruta al ejecutable `dsh`.
-- Opcional: `GHU_DSH_HOME` para definir un directorio DSH separado y dedicado.
+- Define `GHU_DSH_HOME` como una carpeta absoluta dedicada, dentro del perfil del usuario, ya inicializada con el perfil `sdk` y el proveedor/modelo configurados.
+- Opcional: `GHU_DSH_BIN` para indicar la ruta absoluta al ejecutable `dsh`.
 
-Endpoint autenticado:
-- `GET /v1/dsh/status`: indica si DSH está desactivado, si falta Node compatible, si no se encuentra el CLI o si está listo para configuración.
+Dependencias publicadas fijadas en `package.json`:
+- `@deepseek-ai/dsh-sdk-client@0.2.3-alpha.3`
+- `@deepseek-ai/dsh@0.2.3-alpha.3`
 
-El preflight solo ejecuta `dsh --version`; no arranca agentes, no instala plugins ni ejecuta código de repositorios. Se añadió además un runner SDK experimental (`src/dsh-sdk-runner.mjs`) basado en `@deepseek-ai/dsh-sdk-client` 0.3.0-rc.4. Este runner requiere un workspace temporal absoluto y un `dshHome` aislado; las aprobaciones se rechazan por defecto y solo se permiten una vez mediante un callback explícito. Todavía no está expuesto como endpoint Android-PC ni crea por sí mismo el checkout temporal. El estado `ready-for-configuration` no significa que el modelo/proveedor esté configurado ni que las tareas estén habilitadas.
+La inferencia puede requerir una API key y tener coste. El software abierto no garantiza uso gratuito del modelo.
 
-### Siguiente integración
+### Endpoints autenticados
 
-La vía oficial recomendada es `@deepseek-ai/dsh-sdk-client`, que controla un runtime DSH por JSON-RPC sobre stdio. El siguiente módulo deberá fijar el workspace a un commit SHA, utilizar un `dshHome` aislado, gestionar aprobaciones explícitas, devolver diffs para revisión y nunca fusionar cambios automáticamente.
+- `GET /v1/dsh/status`: preflight y disponibilidad.
+- `POST /v1/dsh/tasks`: crea tarea con repositorio público, SHA completo y prompt.
+- `GET /v1/dsh/tasks/{id}`: estado y respuesta.
+- `POST /v1/dsh/tasks/{id}/approvals/{approvalId}`: decisión de aprobación si el SDK/runtime la expone.
+- `DELETE /v1/dsh/tasks/{id}`: cancela el runtime.
+- `GET /v1/dsh/tasks/{id}/diff`: diff versionado, estado y vistas previas limitadas de archivos nuevos.
 
-**Seguridad:** DeepSeek Harness se declara software experimental sin auditoría de seguridad. No le concedas acceso a credenciales personales ni a directorios privados. Prefiere un PC dedicado o entorno desechable, revisa plugins y mantén la aprobación humana de comandos y operaciones de red.
+Cada tarea trabaja sobre una copia temporal del commit fijado. No hace push, commit ni merge. Solo se permite una tarea activa. Las vistas previas están limitadas; los binarios se identifican sin transferir contenido y los symlinks se omiten.
 
+### Compatibilidad de aprobaciones
 
-### Tareas DSH desde el agente PC (experimental)
+La integración detecta en tiempo de ejecución si el SDK publicado ofrece el manejador `client.onRequest`. Si no lo ofrece, Android informa de esa limitación y las operaciones que requieran aprobación interactiva no se muestran como aprobables. No se debe asumir que la aprobación desde el teléfono funciona hasta verificar una versión publicada compatible y completar una prueba end-to-end.
 
-La capa de tareas está disponible en esta rama, pero permanece desactivada hasta que el operador del PC configure explícitamente el entorno:
+### Seguridad
 
-- Ejecuta el agente con Node.js compatible con DSH.
-- Configura `GHU_DSH_ENABLED=true`.
-- Configura `GHU_DSH_HOME` como una carpeta dedicada ya inicializada/configurada para DSH, dentro del perfil del usuario. No uses la carpeta personal completa.
-- Configura en ese home el proveedor/modelo y sus credenciales según la documentación oficial de DSH. El SDK no crea una cuenta ni proporciona inferencia gratuita.
+El runner fija `DSH_PERMISSION_MODE=workspace-write` y limita variables del entorno. Esa política restringe escrituras al workspace, pero no confina de igual forma lecturas, red o procesos en todos los sistemas. Por tanto, la copia temporal y el home DSH dedicado no constituyen aislamiento fuerte.
 
-Endpoints autenticados con el token TLS del agente:
-- `POST /v1/dsh/tasks`: body `{ "repo": "owner/repo", "sha": "<40-char SHA>", "prompt": "..." }`.
-- `GET /v1/dsh/tasks/{id}`: estado, respuesta y aprobaciones pendientes.
-- `POST /v1/dsh/tasks/{id}/approvals/{approvalId}`: body `{ "approved": true|false }`; cada autorización permite una sola operación y caduca a los 120 segundos.
-- `DELETE /v1/dsh/tasks/{id}`: cancelar la tarea cerrando el runtime DSH.
-- `GET /v1/dsh/tasks/{id}/diff`: diff de archivos versionados y estado de archivos no rastreados.
+Hasta ejecutar DSH bajo una cuenta del sistema separada o una VM/contenedor con montajes mínimos, usa solo un PC/cuenta de prueba sin datos personales, tokens GitHub, claves SSH ni otros secretos. No habilites DSH en tu cuenta habitual para repositorios no confiables. No expongas el puerto del agente a Internet.
 
-Cada tarea descarga un repositorio público en un workspace temporal y comprueba que el checkout coincide exactamente con el SHA solicitado. No se hace push, commit ni merge. Solo se permite una tarea DSH activa. El home de DSH y el workspace deben estar separados. El diff incluye cambios versionados y vistas previas limitadas de archivos nuevos de texto (hasta 16 KiB totales); los binarios se identifican sin transmitir su contenido y los symlinks se omiten.
-
-La cancelación cierra el proceso SDK. Las tareas y workspaces temporales se conservan hasta 24 horas para permitir inspección y luego se limpian. La API sigue siendo experimental: no la expongas a Internet ni uses repositorios o plugins no confiables sin una revisión adicional.
+La integración permanece experimental, en una PR borrador, y todavía requiere pruebas reales en PC y Android antes de distribuir un APK.
