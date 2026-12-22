@@ -634,7 +634,7 @@ private fun RunScreen(
                 val health = RemoteAgentClient.health(config)
                 check(health.ok) { "El agente del PC no respondió correctamente." }
                 remoteConfig = config
-                dshStatus = RemoteAgentClient.dshStatus(config)
+                dshStatus = runCatching { RemoteAgentClient.dshStatus(config) }.getOrNull()
                 remoteConnected = true
                 remoteEndpoint = config.endpoint
                 remoteFingerprint = config.certificateFingerprint
@@ -947,7 +947,7 @@ private fun RunScreen(
                         onClick = { dshConfirmation = true },
                         enabled = dshStatus?.taskExecutionAvailable == true &&
                             repository != null && inspection != null && !dshBusy &&
-                            dshTask?.status !in setOf("queued", "preparing", "running")
+                            dshTask?.status !in setOf<String?>("queued", "preparing", "running")
                     ) {
                         Text(if (dshBusy) "Procesando…" else "Enviar tarea a DeepSeek")
                     }
