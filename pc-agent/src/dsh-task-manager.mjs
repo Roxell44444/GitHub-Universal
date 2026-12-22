@@ -232,6 +232,9 @@ export class DshTaskManager {
   async diff(taskId) {
     const task = this.tasks.get(taskId);
     if (!task?.workspace) return null;
+    if (["queued", "preparing", "running"].includes(task.status)) {
+      return { diff: "", status: "", newFiles: [], error: "La revisión está disponible cuando la tarea termine o se cancele." };
+    }
     try {
       const output = await run("git", ["-c", "diff.external=", "-c", "core.pager=cat", "diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD"], task.workspace, 30_000);
       const status = await run("git", ["status", "--short", "--untracked-files=normal"], task.workspace, 15_000);
