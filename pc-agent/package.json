@@ -4,9 +4,14 @@
   "private": true,
   "type": "module",
   "description": "Optional self-hosted PC execution agent for GitHub Universal",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node src/agent.mjs",
     "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh-sdk-client": "0.3.0-rc.4"
   }
 }
