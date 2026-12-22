@@ -102,3 +102,18 @@ Se añadió `pc-agent/src/dsh-sdk-runner.mjs`, un wrapper de una sola tarea sobr
 Las solicitudes `approval/request` se rechazan por defecto. Solo se concede una operación si el integrador proporciona un callback `onApproval` y este devuelve explícitamente `true`; cada concesión es `allowed-once`, no permanente. El entorno del subproceso se construye con una lista permitida de variables y no hereda indiscriminadamente todas las variables del agente. El runner cierra el runtime en un bloque `finally`.
 
 **Límite actual:** este módulo es el núcleo ejecutor y todavía no está expuesto como endpoint Android-PC. Aún falta el administrador de tareas, la creación del checkout temporal fijado a SHA, el canal de aprobación desde Android, la cancelación visible y la generación/revisión del diff. No debe llamarse con un directorio personal ni con un checkout de trabajo del usuario; el siguiente bloque conectará el runner únicamente a workspaces desechables creados por el agente.
+
+
+## Puente PC Agent: tareas SDK y revisión de cambios
+
+Se incorporó `pc-agent/src/dsh-task-manager.mjs` y se conectó al servidor HTTPS autenticado del agente PC. La API experimental ahora incluye:
+
+- `POST /v1/dsh/tasks`: crea una tarea con repositorio, SHA completo y prompt limitado.
+- `GET /v1/dsh/tasks/{id}`: consulta estado, respuesta final y aprobaciones pendientes.
+- `POST /v1/dsh/tasks/{id}/approvals/{approvalId}`: concede o rechaza una operación; la concesión es de una sola vez y caduca a los 120 segundos.
+- `DELETE /v1/dsh/tasks/{id}`: cancela y cierra el runtime SDK.
+- `GET /v1/dsh/tasks/{id}/diff`: devuelve diff de archivos versionados y estado de archivos no rastreados.
+
+El administrador permite una tarea activa a la vez, descarga un repositorio público en un workspace temporal, verifica el SHA exacto y elimina el remote antes de iniciar DSH. No hace push, commit ni merge. Exige `GHU_DSH_ENABLED=true`, Node compatible y `GHU_DSH_HOME` apuntando a una carpeta dedicada ya configurada dentro del perfil del usuario; rechaza usar la carpeta personal completa, enlaces simbólicos y homes solapados con el workspace. El home DSH no debe contener otros datos personales.
+
+**Límites aún pendientes:** no existe todavía la pantalla Android para enviar tareas/mostrar aprobaciones y diffs; el endpoint de diff identifica archivos nuevos pero no devuelve su contenido; no se ha realizado una prueba end-to-end con una instalación real de DSH, un proveedor configurado y un PC Windows/macOS/Linux. El SDK no hace push ni merge, y el usuario debe revisar los cambios en el workspace antes de incorporarlos al repositorio.
