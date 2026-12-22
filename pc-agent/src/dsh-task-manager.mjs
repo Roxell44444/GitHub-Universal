@@ -75,7 +75,10 @@ export class DshTaskManager {
     if (!path.isAbsolute(home) || !fs.existsSync(home)) {
       return "Configura GHU_DSH_HOME con una carpeta absoluta de DeepSeek Harness ya configurada en el PC.";
     }
-    const homeStat = fs.lstatSync(home);
+    let homeStat;
+    try { homeStat = fs.lstatSync(home); } catch {
+      return "No se puede acceder a la carpeta indicada por GHU_DSH_HOME.";
+    }
     const homeRelative = path.relative(os.homedir(), path.resolve(home));
     if (!homeStat.isDirectory() || homeStat.isSymbolicLink() || !homeRelative ||
         homeRelative === ".." || homeRelative.startsWith(".." + path.sep) || path.isAbsolute(homeRelative)) {
@@ -229,7 +232,7 @@ export class DshTaskManager {
       const status = await run("git", ["status", "--short", "--untracked-files=normal"], task.workspace, 15_000);
       return { diff: output.slice(0, MAX_DIFF_CHARS), status: status.slice(0, 32_000) };
     } catch (error) {
-      return "Unable to produce diff: " + String(error?.message || error);
+      return { diff: "", status: "", error: "Unable to produce diff: " + String(error?.message || error) };
     }
   }
 
