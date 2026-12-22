@@ -9,8 +9,8 @@ import { supportsDshNode } from "./dsh-adapter.mjs";
 const SHA_RE = /^[a-f0-9]{40}$/i;
 const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const MAX_TASKS = 1;
-const MAX_DIFF_CHARS = 32 * 1024;
-const MAX_NEW_FILE_BYTES = 32 * 1024;
+const MAX_DIFF_CHARS = 16 * 1024;
+const MAX_NEW_FILE_BYTES = 16 * 1024;
 const MAX_NEW_FILES = 40;
 const TASK_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -281,7 +281,7 @@ export class DshTaskManager {
       }
       return {
         diff: output.slice(0, MAX_DIFF_CHARS),
-        status: status.slice(0, 32_000),
+        status: status.slice(0, 16_000),
         newFiles
       };
     } catch (error) {
