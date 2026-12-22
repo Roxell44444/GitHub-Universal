@@ -9,7 +9,7 @@ import { supportsDshNode } from "./dsh-adapter.mjs";
 const SHA_RE = /^[a-f0-9]{40}$/i;
 const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const MAX_TASKS = 1;
-const MAX_DIFF_CHARS = 512 * 1024;
+const MAX_DIFF_CHARS = 128 * 1024;
 const TASK_TTL_MS = 24 * 60 * 60 * 1000;
 
 function run(command, args, cwd, timeoutMs = 120_000, task = null) {
