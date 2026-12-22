@@ -69,9 +69,18 @@ data class RemoteDshTask(
     val pendingApprovals: List<RemoteDshApproval>
 )
 
+data class RemoteDshNewFile(
+    val path: String,
+    val size: Long,
+    val content: String?,
+    val binary: Boolean,
+    val truncated: Boolean
+)
+
 data class RemoteDshDiff(
     val diff: String,
     val status: String,
+    val newFiles: List<RemoteDshNewFile>,
     val error: String?
 )
 
@@ -452,9 +461,28 @@ object RemoteAgentClient {
         withContext(Dispatchers.IO) {
             require(taskId.matches(Regex("^[a-f0-9-]{36}$"))) { "Identificador de tarea no válido." }
             val json = request(config, "GET", "/v1/dsh/tasks/" + taskId + "/diff", authenticated = true)
+            val files = json.optJSONArray("newFiles") ?: JSONArray()
+            val newFiles = buildList {
+                for (index in 0 until files.length()) {
+                    val item = files.optJSONObject(index) ?: continue
+                    val relative = item.optString("path")
+                    if (relative.isBlank() || relative.startsWith("/") ||
+                        relative.replace('\\\\', '/').split('/').any { it.isBlank() || it == "." || it == ".." }) continue
+                    add(
+                        RemoteDshNewFile(
+                            path = relative,
+                            size = item.optLong("size"),
+                            content = if (item.isNull("content")) null else item.optString("content"),
+                            binary = item.optBoolean("binary"),
+                            truncated = item.optBoolean("truncated")
+                        )
+                    )
+                }
+            }
             RemoteDshDiff(
                 diff = json.optString("diff"),
                 status = json.optString("status"),
+                newFiles = newFiles,
                 error = json.optString("error").takeUnless { it == "null" || it.isBlank() }
             )
         }
