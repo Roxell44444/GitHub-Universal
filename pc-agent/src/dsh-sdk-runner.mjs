@@ -30,13 +30,13 @@ export async function runDeepSeekHarnessTask(options = {}) {
   }
 
   const harness = new DeepSeekHarness({
-    profile: "sdk",
-    dshBin: options.dshBin || process.env.GHU_DSH_BIN || undefined,
+    launch: {
+      command: options.dshBin || process.env.GHU_DSH_BIN || "dsh",
+      args: ["--profile", "sdk"]
+    },
     cwd,
-    processCwd: cwd,
     dshHome,
     env,
-    approvalRequests: true,
     initializeTimeoutMs: 15_000,
     requestTimeoutMs: options.timeoutMs ?? 1_800_000,
     shutdownTimeoutMs: 2_000
@@ -45,24 +45,24 @@ export async function runDeepSeekHarnessTask(options = {}) {
   try {
     options.onHarness?.(harness);
     harness.client.start();
-    harness.client.onRequest(async (method, params) => {
-      if (method !== "approval/request") {
-        return { outcome: "rejected" };
-      }
-      if (typeof options.onApproval !== "function") {
-        return { outcome: "rejected" };
-      }
-      try {
-        const approved = await options.onApproval({
-          toolName: String(params?.toolName || "unknown"),
-          reason: typeof params?.reason === "string" ? params.reason : "",
-          sessionId: typeof params?.sessionId === "string" ? params.sessionId : ""
-        });
-        return { outcome: approved === true ? "allowed-once" : "rejected" };
-      } catch {
-        return { outcome: "rejected" };
-      }
-    });
+    const supportsInteractiveApprovals = typeof harness.client.onRequest === "function";
+    if (supportsInteractiveApprovals) {
+      harness.client.onRequest(async (method, params) => {
+        if (method !== "approval/request" || typeof options.onApproval !== "function") {
+          return { outcome: "rejected" };
+        }
+        try {
+          const approved = await options.onApproval({
+            toolName: String(params?.toolName || "unknown"),
+            reason: typeof params?.reason === "string" ? params.reason : "",
+            sessionId: typeof params?.sessionId === "string" ? params.sessionId : ""
+          });
+          return { outcome: approved === true ? "allowed-once" : "rejected" };
+        } catch {
+          return { outcome: "rejected" };
+        }
+      });
+    }
     await harness.start();
     const result = await harness.run(prompt, {
       onNotification: typeof options.onNotification === "function"
@@ -74,7 +74,8 @@ export async function runDeepSeekHarnessTask(options = {}) {
       finalResponse: String(result.finalResponse || "").slice(0, 64_000),
       finishReason: result.finishReason || null,
       eventCount: Array.isArray(result.events) ? result.events.length : 0,
-      notificationCount: Array.isArray(result.notifications) ? result.notifications.length : 0
+      notificationCount: Array.isArray(result.notifications) ? result.notifications.length : 0,
+      supportsInteractiveApprovals: typeof harness.client.onRequest === "function"
     };
   } finally {
     await harness.close();
