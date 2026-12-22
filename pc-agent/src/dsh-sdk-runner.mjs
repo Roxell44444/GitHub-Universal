@@ -24,6 +24,7 @@ export async function runDeepSeekHarnessTask(options = {}) {
   const env = {};
   env.HOME = cwd;
   env.USERPROFILE = cwd;
+  env.DSH_HOME = dshHome;
   env.DSH_PERMISSION_MODE = "workspace-write";
   for (const name of ["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL"]) {
     if (process.env[name]) env[name] = process.env[name];
