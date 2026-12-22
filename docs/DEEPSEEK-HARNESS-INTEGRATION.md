@@ -68,3 +68,28 @@ Android no debe intentar ejecutar el runtime completo de DSH. El teléfono será
 ## Criterio de aceptación
 
 La integración solo se considerará terminada cuando un usuario pueda emparejar un PC, comprobar DSH, enviar una tarea a una rama temporal, observar progreso, cancelar, revisar diff y pruebas, y aceptar o descartar los cambios sin exponer credenciales ni modificar `main` automáticamente.
+
+
+## Hallazgo adicional: SDK oficial de DSH
+
+La inspección de la documentación actual confirmó que existe una integración programática oficial, más adecuada que automatizar la Web UI:
+
+- Paquete: `@deepseek-ai/dsh-sdk-client`.
+- La clase `DeepSeekHarness` lanza y administra el runtime DSH por stdio JSON-RPC.
+- Permite enviar prompts, recibir respuesta final y notificaciones de eventos/subagentes.
+- El SDK permite activar `approvalRequests: true` y responder cada solicitud de aprobación con `allowed-once`, `rejected` o `cancelled`.
+- Se configura un `dshHome` explícito y un directorio de trabajo `cwd`; el SDK también permite indicar `provider`, `model` y límites de inicialización/solicitud.
+- La documentación actual publica el cliente y CLI en la versión `0.3.0-rc.4`; el proyecto requiere Node.js `^24.22.3 || >=26.13.1`.
+
+Fuentes oficiales:
+- https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/sdk
+- https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/sdk/client
+- https://github.com/deepseek-ai/deepseek-harness/blob/master/SAFETY.md
+
+## Progreso de implementación
+
+Se añadió un primer adaptador de preflight en `pc-agent/src/dsh-adapter.mjs` y pruebas en `pc-agent/test/dsh-adapter.test.mjs`. El agente PC expone `GET /v1/dsh/status` autenticado.
+
+Este preflight es deliberadamente de solo lectura: por defecto DSH permanece desactivado; cuando se habilita, verifica la versión de Node y ejecuta únicamente `dsh --version`. No instala ni inicia DSH, no consulta claves y no ejecuta tareas. El estado `ready-for-configuration` solo significa que se encontró el CLI con Node compatible.
+
+La integración funcional con `@deepseek-ai/dsh-sdk-client` queda como el siguiente bloque: crear tareas sobre workspaces temporales fijados a SHA, manejar aprobaciones desde Android, guardar los resultados como diff y someterlos a revisión humana antes de cualquier merge.
