@@ -86,3 +86,24 @@ El preflight solo ejecuta `dsh --version`; no arranca agentes, no instala plugin
 La vía oficial recomendada es `@deepseek-ai/dsh-sdk-client`, que controla un runtime DSH por JSON-RPC sobre stdio. El siguiente módulo deberá fijar el workspace a un commit SHA, utilizar un `dshHome` aislado, gestionar aprobaciones explícitas, devolver diffs para revisión y nunca fusionar cambios automáticamente.
 
 **Seguridad:** DeepSeek Harness se declara software experimental sin auditoría de seguridad. No le concedas acceso a credenciales personales ni a directorios privados. Prefiere un PC dedicado o entorno desechable, revisa plugins y mantén la aprobación humana de comandos y operaciones de red.
+
+
+### Tareas DSH desde el agente PC (experimental)
+
+La capa de tareas está disponible en esta rama, pero permanece desactivada hasta que el operador del PC configure explícitamente el entorno:
+
+- Ejecuta el agente con Node.js compatible con DSH.
+- Configura `GHU_DSH_ENABLED=true`.
+- Configura `GHU_DSH_HOME` como una carpeta dedicada ya inicializada/configurada para DSH, dentro del perfil del usuario. No uses la carpeta personal completa.
+- Configura en ese home el proveedor/modelo y sus credenciales según la documentación oficial de DSH. El SDK no crea una cuenta ni proporciona inferencia gratuita.
+
+Endpoints autenticados con el token TLS del agente:
+- `POST /v1/dsh/tasks`: body `{ "repo": "owner/repo", "sha": "<40-char SHA>", "prompt": "..." }`.
+- `GET /v1/dsh/tasks/{id}`: estado, respuesta y aprobaciones pendientes.
+- `POST /v1/dsh/tasks/{id}/approvals/{approvalId}`: body `{ "approved": true|false }`; cada autorización permite una sola operación y caduca a los 120 segundos.
+- `DELETE /v1/dsh/tasks/{id}`: cancelar la tarea cerrando el runtime DSH.
+- `GET /v1/dsh/tasks/{id}/diff`: diff de archivos versionados y estado de archivos no rastreados.
+
+Cada tarea descarga un repositorio público en un workspace temporal y comprueba que el checkout coincide exactamente con el SHA solicitado. No se hace push, commit ni merge. Solo se permite una tarea DSH activa. El home de DSH y el workspace deben estar separados. El diff no incluye el contenido de archivos nuevos no rastreados; el estado sí los identifica.
+
+La cancelación cierra el proceso SDK. Las tareas y workspaces temporales se conservan hasta 24 horas para permitir inspección y luego se limpian. La API sigue siendo experimental: no la expongas a Internet ni uses repositorios o plugins no confiables sin una revisión adicional.
