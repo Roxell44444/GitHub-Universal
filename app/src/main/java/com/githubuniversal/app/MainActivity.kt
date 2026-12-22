@@ -61,6 +61,9 @@ import com.githubuniversal.app.engines.CommandArgumentParser
 import com.githubuniversal.app.engines.TermuxCommandPlanner
 import com.githubuniversal.app.engines.TermuxCommandSpec
 import com.githubuniversal.app.engines.RemoteAgentArtifact
+import com.githubuniversal.app.engines.RemoteDshStatus
+import com.githubuniversal.app.engines.RemoteDshTask
+import com.githubuniversal.app.engines.RemoteDshDiff
 import com.githubuniversal.app.engines.RemoteAgentClient
 import com.githubuniversal.app.engines.RemoteAgentConfig
 import com.githubuniversal.app.engines.RemoteAgentConfigValidator
@@ -508,6 +511,13 @@ private fun RunScreen(
     var remoteArtifacts by remember { mutableStateOf(emptyList<RemoteAgentArtifact>()) }
     var remoteArtifactsTruncated by remember { mutableStateOf(false) }
     var pendingArtifact by remember { mutableStateOf<RemoteAgentArtifact?>(null) }
+    var dshStatus by remember { mutableStateOf<RemoteDshStatus?>(null) }
+    var dshTask by remember { mutableStateOf<RemoteDshTask?>(null) }
+    var dshDiff by remember { mutableStateOf<RemoteDshDiff?>(null) }
+    var dshPrompt by rememberSaveable { mutableStateOf("Analiza este repositorio, identifica mejoras importantes y realiza una mejora concreta y segura. Ejecuta pruebas disponibles y explica los cambios. No añadas secretos ni hagas push o commits.") }
+    var dshBusy by remember { mutableStateOf(false) }
+    var dshMessage by remember { mutableStateOf<String?>(null) }
+    var dshConfirmation by remember { mutableStateOf(false) }
 
     LaunchedEffect(remoteConfig, remoteJob?.id) {
         val config = remoteConfig
@@ -534,6 +544,27 @@ private fun RunScreen(
                     }
                 } catch (exception: Exception) {
                     remoteMessage = exception.message ?: "Se perdió la conexión al consultar el resultado."
+                    continuePolling = false
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(dshTask?.id, dshTask?.status, remoteConfig) {
+        val config = remoteConfig
+        val initialTask = dshTask
+        if (config != null && initialTask != null &&
+            initialTask.status in setOf("queued", "preparing", "running")
+        ) {
+            var continuePolling = true
+            while (continuePolling) {
+                delay(2500)
+                try {
+                    val latest = RemoteAgentClient.getDshTask(config, initialTask.id)
+                    dshTask = latest
+                    continuePolling = latest.status in setOf("queued", "preparing", "running")
+                } catch (exception: Exception) {
+                    dshMessage = exception.message ?: "Se perdió la conexión con DeepSeek Harness."
                     continuePolling = false
                 }
             }
@@ -603,6 +634,7 @@ private fun RunScreen(
                 val health = RemoteAgentClient.health(config)
                 check(health.ok) { "El agente del PC no respondió correctamente." }
                 remoteConfig = config
+                dshStatus = RemoteAgentClient.dshStatus(config)
                 remoteConnected = true
                 remoteEndpoint = config.endpoint
                 remoteFingerprint = config.certificateFingerprint
@@ -666,6 +698,75 @@ private fun RunScreen(
                 remoteMessage = exception.message ?: "No se pudo enviar el trabajo al PC."
             } finally {
                 remoteBusy = false
+            }
+        }
+    }
+
+    fun submitDeepSeekTask() {
+        val config = remoteConfig ?: return
+        val selectedRepository = repository ?: return
+        val selectedInspection = inspection ?: return
+        scope.launch {
+            dshBusy = true
+            dshMessage = null
+            try {
+                val task = RemoteAgentClient.submitDshTask(
+                    config, selectedRepository.fullName, selectedInspection.commitSha, dshPrompt
+                )
+                dshTask = task
+                dshDiff = null
+                dshMessage = "Tarea enviada a DeepSeek Harness en el PC."
+            } catch (exception: Exception) {
+                dshMessage = exception.message ?: "No se pudo enviar la tarea a DeepSeek."
+            } finally {
+                dshBusy = false
+            }
+        }
+    }
+
+    fun decideDeepSeekApproval(taskId: String, approvalId: String, approved: Boolean) {
+        val config = remoteConfig ?: return
+        scope.launch {
+            dshBusy = true
+            try {
+                RemoteAgentClient.decideDshApproval(config, taskId, approvalId, approved)
+                dshTask = RemoteAgentClient.getDshTask(config, taskId)
+                dshMessage = if (approved) "Operación autorizada una sola vez." else "Operación rechazada."
+            } catch (exception: Exception) {
+                dshMessage = exception.message ?: "No se pudo registrar la decisión."
+            } finally {
+                dshBusy = false
+            }
+        }
+    }
+
+    fun cancelDeepSeekTask() {
+        val config = remoteConfig ?: return
+        val task = dshTask ?: return
+        scope.launch {
+            dshBusy = true
+            try {
+                dshTask = RemoteAgentClient.cancelDshTask(config, task.id)
+                dshMessage = "Se solicitó cancelar la tarea de DeepSeek."
+            } catch (exception: Exception) {
+                dshMessage = exception.message ?: "No se pudo cancelar la tarea."
+            } finally {
+                dshBusy = false
+            }
+        }
+    }
+
+    fun loadDeepSeekDiff() {
+        val config = remoteConfig ?: return
+        val task = dshTask ?: return
+        scope.launch {
+            dshBusy = true
+            try {
+                dshDiff = RemoteAgentClient.getDshDiff(config, task.id)
+            } catch (exception: Exception) {
+                dshMessage = exception.message ?: "No se pudo obtener el diff de DeepSeek."
+            } finally {
+                dshBusy = false
             }
         }
     }
@@ -822,6 +923,102 @@ private fun RunScreen(
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall
                 )
+            }
+        }
+
+        if (remoteConnected && remoteConfig != null) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("DeepSeek Harness · agente de programación", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        dshStatus?.message ?: "Consultando la disponibilidad del motor en el PC.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (dshStatus?.taskExecutionAvailable == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = dshPrompt,
+                        onValueChange = { dshPrompt = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Instrucción para DeepSeek") },
+                        minLines = 3,
+                        maxLines = 6
+                    )
+                    Button(
+                        onClick = { dshConfirmation = true },
+                        enabled = dshStatus?.taskExecutionAvailable == true &&
+                            repository != null && inspection != null && !dshBusy &&
+                            dshTask?.status !in setOf("queued", "preparing", "running")
+                    ) {
+                        Text(if (dshBusy) "Procesando…" else "Enviar tarea a DeepSeek")
+                    }
+                    if (dshTask != null) {
+                        val task = dshTask!!
+                        HorizontalDivider()
+                        Text("Tarea " + task.id.take(8) + " · " + task.status, fontWeight = FontWeight.SemiBold)
+                        Text("Eventos recibidos: " + task.eventCount + (task.lastEvent?.let { " · " + it } ?: ""),
+                            style = MaterialTheme.typography.labelSmall)
+                        if (task.error != null) {
+                            Text(task.error ?: "", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (task.finalResponse.isNotBlank()) {
+                            Text("Respuesta de DeepSeek", fontWeight = FontWeight.SemiBold)
+                            Text(task.finalResponse.take(8000), style = MaterialTheme.typography.bodySmall)
+                        }
+                        task.pendingApprovals.forEach { approval ->
+                            Card(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text("Solicitud de permiso: " + approval.toolName, fontWeight = FontWeight.SemiBold)
+                                    if (approval.reason.isNotBlank()) {
+                                        Text(approval.reason, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Text(
+                                        "Permitir concede solo esta operación. Si la rechazas o no respondes en 2 minutos, se deniega.",
+                                        color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        TextButton(
+                                            onClick = { decideDeepSeekApproval(task.id, approval.id, true) },
+                                            enabled = !dshBusy
+                                        ) { Text("Permitir una vez") }
+                                        TextButton(
+                                            onClick = { decideDeepSeekApproval(task.id, approval.id, false) },
+                                            enabled = !dshBusy
+                                        ) { Text("Rechazar") }
+                                    }
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = ::loadDeepSeekDiff, enabled = !dshBusy) { Text("Revisar cambios") }
+                            if (task.status in setOf("queued", "preparing", "running")) {
+                                TextButton(onClick = ::cancelDeepSeekTask, enabled = !dshBusy) { Text("Cancelar") }
+                            }
+                        }
+                        if (dshDiff != null) {
+                            Text("Archivos modificados", fontWeight = FontWeight.SemiBold)
+                            if (dshDiff!!.status.isNotBlank()) {
+                                Text(dshDiff!!.status.take(8000), style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (dshDiff!!.diff.isNotBlank()) {
+                                Text("Diff (archivos versionados)", fontWeight = FontWeight.SemiBold)
+                                Text(dshDiff!!.diff.take(12000), style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (dshDiff!!.error != null) {
+                                Text(dshDiff!!.error ?: "", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                    if (dshMessage != null) {
+                        Text(dshMessage ?: "", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(
+                        "DeepSeek trabaja en una copia temporal del commit seleccionado. No hace push, commit ni merge. Revisa siempre los cambios antes de incorporarlos.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
             }
         }
 
@@ -1006,6 +1203,31 @@ private fun RunScreen(
             },
             dismissButton = {
                 TextButton(onClick = { confirmation = null }) { Text("Cancelar") }
+            }
+        )
+    }
+
+    if (dshConfirmation) {
+        AlertDialog(
+            onDismissRequest = { dshConfirmation = false },
+            title = { Text("Confirmar tarea de DeepSeek") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(repository?.fullName ?: "", fontWeight = FontWeight.SemiBold)
+                    Text("Commit: " + (inspection?.commitSha ?: "").take(12))
+                    Text("DeepSeek podrá leer y modificar archivos en una copia temporal del repositorio. Las operaciones que requieran permiso se mostrarán para aprobación individual.")
+                    Text("El PC no hará push, commit ni merge. No uses repositorios ni plugins en los que no confíes.",
+                        color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    dshConfirmation = false
+                    submitDeepSeekTask()
+                }) { Text("Confirmar y enviar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { dshConfirmation = false }) { Text("Cancelar") }
             }
         )
     }
