@@ -32,3 +32,4 @@ jobs:
           node --check src/agent.mjs
           node --check src/dsh-adapter.mjs
           node --check src/dsh-sdk-runner.mjs
+          node --check src/dsh-task-manager.mjs
