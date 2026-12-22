@@ -41,6 +41,40 @@ data class RemoteAgentHealth(
     val version: String
 )
 
+data class RemoteDshStatus(
+    val available: Boolean,
+    val enabled: Boolean,
+    val state: String,
+    val message: String,
+    val taskExecutionAvailable: Boolean
+)
+
+data class RemoteDshApproval(
+    val id: String,
+    val toolName: String,
+    val reason: String,
+    val createdAt: String
+)
+
+data class RemoteDshTask(
+    val id: String,
+    val repo: String,
+    val sha: String,
+    val status: String,
+    val finalResponse: String,
+    val finishReason: String?,
+    val error: String?,
+    val eventCount: Int,
+    val lastEvent: String?,
+    val pendingApprovals: List<RemoteDshApproval>
+)
+
+data class RemoteDshDiff(
+    val diff: String,
+    val status: String,
+    val error: String?
+)
+
 data class RemoteAgentJob(
     val id: String,
     val status: String,
@@ -349,6 +383,111 @@ object RemoteAgentClient {
         } finally {
             connection.disconnect()
         }
+    }
+
+    suspend fun dshStatus(config: RemoteAgentConfig): RemoteDshStatus =
+        withContext(Dispatchers.IO) {
+            val json = request(config, "GET", "/v1/dsh/status", authenticated = true)
+            val task = json.optJSONObject("taskExecution")
+            RemoteDshStatus(
+                available = json.optBoolean("available"),
+                enabled = json.optBoolean("enabled"),
+                state = json.optString("state", "unknown"),
+                message = task?.optString("message")?.takeUnless { it.isBlank() || it == "null" }
+                    ?: json.optString("message", "Estado de DeepSeek no disponible."),
+                taskExecutionAvailable = task?.optBoolean("available") == true
+            )
+        }
+
+    suspend fun submitDshTask(
+        config: RemoteAgentConfig,
+        repo: String,
+        commitSha: String,
+        prompt: String
+    ): RemoteDshTask = withContext(Dispatchers.IO) {
+        require(commitSha.matches(Regex("^[a-fA-F0-9]{40}$"))) {
+            "El commit de DeepSeek debe ser un SHA completo."
+        }
+        require(prompt.isNotBlank() && prompt.length <= 20_000) {
+            "La instrucción debe contener entre 1 y 20000 caracteres."
+        }
+        val body = JSONObject()
+            .put("repo", repo)
+            .put("sha", commitSha)
+            .put("prompt", prompt.trim())
+        parseDshTask(request(config, "POST", "/v1/dsh/tasks", body, authenticated = true))
+    }
+
+    suspend fun getDshTask(config: RemoteAgentConfig, taskId: String): RemoteDshTask =
+        withContext(Dispatchers.IO) {
+            require(taskId.matches(Regex("^[a-f0-9-]{36}$"))) { "Identificador de tarea no válido." }
+            parseDshTask(request(config, "GET", "/v1/dsh/tasks/" + taskId, authenticated = true))
+        }
+
+    suspend fun decideDshApproval(
+        config: RemoteAgentConfig,
+        taskId: String,
+        approvalId: String,
+        approved: Boolean
+    ): JSONObject = withContext(Dispatchers.IO) {
+        require(taskId.matches(Regex("^[a-f0-9-]{36}$")) &&
+            approvalId.matches(Regex("^[a-f0-9-]{36}$"))) {
+            "Identificador de aprobación no válido."
+        }
+        val body = JSONObject().put("approved", approved)
+        request(
+            config, "POST",
+            "/v1/dsh/tasks/" + taskId + "/approvals/" + approvalId,
+            body, authenticated = true
+        )
+    }
+
+    suspend fun cancelDshTask(config: RemoteAgentConfig, taskId: String): RemoteDshTask =
+        withContext(Dispatchers.IO) {
+            require(taskId.matches(Regex("^[a-f0-9-]{36}$"))) { "Identificador de tarea no válido." }
+            parseDshTask(request(config, "DELETE", "/v1/dsh/tasks/" + taskId, authenticated = true))
+        }
+
+    suspend fun getDshDiff(config: RemoteAgentConfig, taskId: String): RemoteDshDiff =
+        withContext(Dispatchers.IO) {
+            require(taskId.matches(Regex("^[a-f0-9-]{36}$"))) { "Identificador de tarea no válido." }
+            val json = request(config, "GET", "/v1/dsh/tasks/" + taskId + "/diff", authenticated = true)
+            RemoteDshDiff(
+                diff = json.optString("diff"),
+                status = json.optString("status"),
+                error = json.optString("error").takeUnless { it == "null" || it.isBlank() }
+            )
+        }
+
+    private fun parseDshTask(json: JSONObject): RemoteDshTask {
+        val approvals = json.optJSONArray("pendingApprovals") ?: JSONArray()
+        val pending = buildList {
+            for (index in 0 until approvals.length()) {
+                val item = approvals.optJSONObject(index) ?: continue
+                val id = item.optString("id")
+                if (!id.matches(Regex("^[a-f0-9-]{36}$"))) continue
+                add(
+                    RemoteDshApproval(
+                        id = id,
+                        toolName = item.optString("toolName", "Operación"),
+                        reason = item.optString("reason"),
+                        createdAt = item.optString("createdAt")
+                    )
+                )
+            }
+        }
+        return RemoteDshTask(
+            id = json.optString("id"),
+            repo = json.optString("repo"),
+            sha = json.optString("sha"),
+            status = json.optString("status"),
+            finalResponse = json.optString("finalResponse"),
+            finishReason = json.optString("finishReason").takeUnless { it == "null" || it.isBlank() },
+            error = json.optString("error").takeUnless { it == "null" || it.isBlank() },
+            eventCount = json.optInt("eventCount"),
+            lastEvent = json.optString("lastEvent").takeUnless { it == "null" || it.isBlank() },
+            pendingApprovals = pending
+        )
     }
 
     private fun validateArtifactPath(raw: String): String {
