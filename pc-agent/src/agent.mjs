@@ -767,7 +767,7 @@ async function handleRequest(request, response, manager, dshManager, token) {
   const dshDiffMatch = url.pathname.match(/^\\/v1\\/dsh\\/tasks\\/([a-f0-9-]{36})\\/diff$/);
   if (dshDiffMatch && request.method === "GET") {
     const diff = await dshManager.diff(dshDiffMatch[1]);
-    return diff !== null ? sendJson(response, 200, { diff }) : sendJson(response, 404, { error: "DeepSeek task workspace not found" });
+    return diff !== null ? sendJson(response, 200, diff) : sendJson(response, 404, { error: "DeepSeek task workspace not found" });
   }
 
   const dshApprovalMatch = url.pathname.match(/^\\/v1\\/dsh\\/tasks\\/([a-f0-9-]{36})\\/approvals\\/([a-f0-9-]{36})$/);
