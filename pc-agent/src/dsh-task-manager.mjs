@@ -9,7 +9,9 @@ import { supportsDshNode } from "./dsh-adapter.mjs";
 const SHA_RE = /^[a-f0-9]{40}$/i;
 const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const MAX_TASKS = 1;
-const MAX_DIFF_CHARS = 128 * 1024;
+const MAX_DIFF_CHARS = 32 * 1024;
+const MAX_NEW_FILE_BYTES = 32 * 1024;
+const MAX_NEW_FILES = 40;
 const TASK_TTL_MS = 24 * 60 * 60 * 1000;
 
 function run(command, args, cwd, timeoutMs = 120_000, task = null) {
@@ -233,9 +235,51 @@ export class DshTaskManager {
     try {
       const output = await run("git", ["-c", "diff.external=", "-c", "core.pager=cat", "diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD"], task.workspace, 30_000);
       const status = await run("git", ["status", "--short", "--untracked-files=normal"], task.workspace, 15_000);
-      return { diff: output.slice(0, MAX_DIFF_CHARS), status: status.slice(0, 32_000) };
+      const names = (await run("git", ["ls-files", "--others", "--exclude-standard", "-z"], task.workspace, 15_000))
+        .split("\\0").filter(Boolean).slice(0, MAX_NEW_FILES);
+      const newFiles = [];
+      let remaining = MAX_NEW_FILE_BYTES;
+      for (const name of names) {
+        const normalized = name.replaceAll("\\\\", "/");
+        if (!normalized || normalized.startsWith("/") ||
+            normalized.split("/").some((part) => !part || part === "." || part === "..")) continue;
+        const target = path.resolve(task.workspace, name);
+        const relative = path.relative(task.workspace, target);
+        if (!relative || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) continue;
+        let current = task.workspace;
+        let safe = true;
+        for (const part of relative.split(path.sep)) {
+          current = path.join(current, part);
+          try {
+            if (fs.lstatSync(current).isSymbolicLink()) { safe = false; break; }
+          } catch { safe = false; break; }
+        }
+        if (!safe) continue;
+        try {
+          const stat = fs.lstatSync(target);
+          if (!stat.isFile()) continue;
+          const allowed = Math.max(0, Math.min(stat.size, remaining));
+          const buffer = fs.readFileSync(target).subarray(0, allowed);
+          const content = buffer.toString("utf8");
+          const isText = Buffer.from(content, "utf8").equals(buffer) && !buffer.includes(0);
+          newFiles.push({
+            path: normalized,
+            size: stat.size,
+            content: isText ? content : null,
+            binary: !isText,
+            truncated: allowed < stat.size
+          });
+          remaining -= allowed;
+        } catch {}
+        if (remaining <= 0) break;
+      }
+      return {
+        diff: output.slice(0, MAX_DIFF_CHARS),
+        status: status.slice(0, 32_000),
+        newFiles
+      };
     } catch (error) {
-      return { diff: "", status: "", error: "Unable to produce diff: " + String(error?.message || error) };
+      return { diff: "", status: "", newFiles: [], error: "Unable to produce diff: " + String(error?.message || error) };
     }
   }
 
