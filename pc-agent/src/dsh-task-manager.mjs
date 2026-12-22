@@ -259,7 +259,10 @@ export class DshTaskManager {
           const stat = fs.lstatSync(target);
           if (!stat.isFile()) continue;
           const allowed = Math.max(0, Math.min(stat.size, remaining));
-          const buffer = fs.readFileSync(target).subarray(0, allowed);
+          const buffer = Buffer.alloc(allowed);
+          const descriptor = fs.openSync(target, "r");
+          try { if (allowed > 0) fs.readSync(descriptor, buffer, 0, allowed, 0); }
+          finally { fs.closeSync(descriptor); }
           const content = buffer.toString("utf8");
           const isText = Buffer.from(content, "utf8").equals(buffer) && !buffer.includes(0);
           newFiles.push({
