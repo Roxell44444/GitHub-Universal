@@ -11,6 +11,8 @@ import { pipeline } from "node:stream/promises";
 
 import { validateJobRequest } from "./validation.mjs";
 import { inspectDeepSeekHarness } from "./dsh-adapter.mjs";
+import { DshTaskManager } from "./dsh-task-manager.mjs";
+import { supportsDshNode } from "./dsh-adapter.mjs";
 import { RUNTIMES, createRuntimeCommand, detectRuntimeCommand, buildDockerArgs } from "./runtime-catalog.mjs";
 import { selectLinuxReleaseAsset, createReleaseRuntime } from "./release-assets.mjs";
 import {
@@ -714,7 +716,7 @@ function authorize(request, expectedToken) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-async function handleRequest(request, response, manager, token) {
+async function handleRequest(request, response, manager, dshManager, token) {
   const url = new URL(request.url || "/", "https://localhost");
   if (request.method === "GET" && url.pathname === "/v1/health") {
     return sendJson(response, 200, {
@@ -729,7 +731,55 @@ async function handleRequest(request, response, manager, token) {
   }
 
   if (request.method === "GET" && url.pathname === "/v1/dsh/status") {
-    return sendJson(response, 200, inspectDeepSeekHarness());
+    const status = inspectDeepSeekHarness();
+    return sendJson(response, 200, {
+      ...status,
+      taskExecution: {
+        enabled: process.env.GHU_DSH_ENABLED === "true",
+        configuredHome: Boolean(process.env.GHU_DSH_HOME),
+        nodeSupported: supportsDshNode(process.versions.node),
+        message: process.env.GHU_DSH_ENABLED === "true"
+          ? "Las tareas SDK requieren GHU_DSH_HOME configurado y un runtime Node compatible."
+          : "Activa DeepSeek Harness explícitamente en el PC para habilitar tareas."
+      }
+    });
+  }
+
+  if (request.method === "POST" && url.pathname === "/v1/dsh/tasks") {
+    try {
+      const input = await readJson(request);
+      return sendJson(response, 202, dshManager.create(input));
+    } catch (error) {
+      return sendJson(response, 400, { error: String(error?.message || error) });
+    }
+  }
+
+  const dshTaskMatch = url.pathname.match(/^\\/v1\\/dsh\\/tasks\\/([a-f0-9-]{36})$/);
+  if (dshTaskMatch && request.method === "GET") {
+    const task = dshManager.get(dshTaskMatch[1]);
+    return task ? sendJson(response, 200, task) : sendJson(response, 404, { error: "DeepSeek task not found" });
+  }
+  if (dshTaskMatch && request.method === "DELETE") {
+    const task = await dshManager.cancel(dshTaskMatch[1]);
+    return task ? sendJson(response, 200, task) : sendJson(response, 404, { error: "DeepSeek task not found" });
+  }
+
+  const dshDiffMatch = url.pathname.match(/^\\/v1\\/dsh\\/tasks\\/([a-f0-9-]{36})\\/diff$/);
+  if (dshDiffMatch && request.method === "GET") {
+    const diff = await dshManager.diff(dshDiffMatch[1]);
+    return diff !== null ? sendJson(response, 200, { diff }) : sendJson(response, 404, { error: "DeepSeek task workspace not found" });
+  }
+
+  const dshApprovalMatch = url.pathname.match(/^\\/v1\\/dsh\\/tasks\\/([a-f0-9-]{36})\\/approvals\\/([a-f0-9-]{36})$/);
+  if (dshApprovalMatch && request.method === "POST") {
+    try {
+      const input = await readJson(request);
+      if (typeof input.approved !== "boolean") throw new Error("approved must be a boolean.");
+      const decision = dshManager.decide(dshApprovalMatch[1], dshApprovalMatch[2], input.approved);
+      return decision ? sendJson(response, 200, decision) : sendJson(response, 404, { error: "Pending approval not found" });
+    } catch (error) {
+      return sendJson(response, 400, { error: String(error?.message || error) });
+    }
   }
 
   if (request.method === "GET" && url.pathname === "/v1/engines") {
@@ -795,8 +845,9 @@ async function main() {
   cleanupStaleArtifacts();
   const pairing = ensureTlsAndToken();
   const manager = new JobManager();
+  const dshManager = new DshTaskManager();
   const server = https.createServer({ key: pairing.key, cert: pairing.cert }, (request, response) => {
-    handleRequest(request, response, manager, pairing.token).catch((error) => {
+    handleRequest(request, response, manager, dshManager, pairing.token).catch((error) => {
       if (!response.headersSent) sendJson(response, 500, { error: "Internal agent error" });
       else response.destroy();
       process.stderr.write(String(error?.stack || error) + "\n");
