@@ -66,6 +66,9 @@ export class DshTaskManager {
   constructor() {
     this.tasks = new Map();
     this.active = false;
+    this.cleanupTimer = setInterval(() => this.prune(), 60 * 60 * 1000);
+    this.cleanupTimer.unref?.();
+    this.prune();
   }
 
   availability() {
@@ -245,6 +248,24 @@ export class DshTaskManager {
           try { fs.rmSync(path.dirname(task.workspace), { recursive: true, force: true }); } catch {}
         }
       }
+    }
+    const root = path.join(
+      process.env.GHU_AGENT_HOME || path.join(os.homedir(), ".github-universal-agent"),
+      "dsh-tasks"
+    );
+    if (!fs.existsSync(root)) return;
+    for (const name of fs.readdirSync(root)) {
+      const taskDirectory = path.join(root, name);
+      try {
+        const directoryStat = fs.lstatSync(taskDirectory);
+        if (!directoryStat.isDirectory() || directoryStat.isSymbolicLink()) continue;
+        const workspace = path.join(taskDirectory, "workspace");
+        const workspaceStat = fs.existsSync(workspace) ? fs.lstatSync(workspace) : directoryStat;
+        if (workspaceStat.isSymbolicLink()) continue;
+        if (workspaceStat.mtimeMs < cutoff) {
+          fs.rmSync(taskDirectory, { recursive: true, force: true });
+        }
+      } catch {}
     }
   }
 }
