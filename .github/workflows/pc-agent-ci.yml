@@ -29,6 +29,10 @@ jobs:
       - name: Run PC agent tests
         working-directory: pc-agent
         run: npm test
+      - name: Verify DSH runtime on supported Node
+        if: matrix.node-version == '24'
+        working-directory: pc-agent
+        run: ./node_modules/.bin/dsh --version
       - name: Check JavaScript syntax
         working-directory: pc-agent
         run: |
