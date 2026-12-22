@@ -28,6 +28,7 @@ export async function runDeepSeekHarnessTask(options = {}) {
 
   const harness = new DeepSeekHarness({
     profile: "sdk",
+    dshBin: options.dshBin || process.env.GHU_DSH_BIN || undefined,
     cwd,
     processCwd: cwd,
     dshHome,
