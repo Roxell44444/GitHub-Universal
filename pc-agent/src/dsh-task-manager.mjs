@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { runDeepSeekHarnessTask } from "./dsh-sdk-runner.mjs";
@@ -69,8 +70,14 @@ export class DshTaskManager {
     const home = process.env.GHU_DSH_HOME || "";
     if (process.env.GHU_DSH_ENABLED !== "true") return "DeepSeek Harness está desactivado en el agente PC.";
     if (!supportsDshNode(process.versions.node)) return "DeepSeek Harness requiere Node.js ^24.22.3 o >=26.13.1.";
-    if (!path.isAbsolute(home) || !fs.existsSync(home) || !fs.statSync(home).isDirectory()) {
+    if (!path.isAbsolute(home) || !fs.existsSync(home)) {
       return "Configura GHU_DSH_HOME con una carpeta absoluta de DeepSeek Harness ya configurada en el PC.";
+    }
+    const homeStat = fs.lstatSync(home);
+    const homeRelative = path.relative(os.homedir(), path.resolve(home));
+    if (!homeStat.isDirectory() || homeStat.isSymbolicLink() || !homeRelative ||
+        homeRelative === ".." || homeRelative.startsWith(".." + path.sep) || path.isAbsolute(homeRelative)) {
+      return "GHU_DSH_HOME debe ser una carpeta dedicada dentro del perfil del usuario, no su carpeta personal completa ni un enlace.";
     }
     return null;
   }
@@ -116,7 +123,13 @@ export class DshTaskManager {
     this.active = true;
     const root = path.join(process.env.GHU_AGENT_HOME || path.join(process.env.HOME || process.cwd(), ".github-universal-agent"), "dsh-tasks");
     const workspace = path.join(root, task.id, "workspace");
-    const dshHome = process.env.GHU_DSH_HOME;
+    const dshHome = path.resolve(process.env.GHU_DSH_HOME);
+    const dshToWorkspace = path.relative(dshHome, workspace);
+    const workspaceToDsh = path.relative(workspace, dshHome);
+    if ((!dshToWorkspace.startsWith(".." + path.sep) && dshToWorkspace !== ".." && !path.isAbsolute(dshToWorkspace)) ||
+        (!workspaceToDsh.startsWith(".." + path.sep) && workspaceToDsh !== ".." && !path.isAbsolute(workspaceToDsh))) {
+      throw new Error("DeepSeek Harness home and task workspace must be separate directories.");
+    }
     fs.mkdirSync(workspace, { recursive: true, mode: 0o700 });
     task.workspace = workspace;
     task.status = "preparing";
@@ -210,7 +223,8 @@ export class DshTaskManager {
     if (!task?.workspace) return null;
     try {
       const output = await run("git", ["-c", "diff.external=", "-c", "core.pager=cat", "diff", "--no-ext-diff", "--binary", "HEAD"], task.workspace, 30_000);
-      return output.slice(0, MAX_DIFF_CHARS);
+      const status = await run("git", ["status", "--short", "--untracked-files=normal"], task.workspace, 15_000);
+      return { diff: output.slice(0, MAX_DIFF_CHARS), status: status.slice(0, 32_000) };
     } catch (error) {
       return "Unable to produce diff: " + String(error?.message || error);
     }
