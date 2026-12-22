@@ -731,7 +731,7 @@ async function handleRequest(request, response, manager, dshManager, token) {
 
   if (request.method === "GET" && url.pathname === "/v1/dsh/status") {
     const status = inspectDeepSeekHarness();
-    const taskUnavailable = dshManager.availability();
+    const taskUnavailable = dshManager.availability(status);
     return sendJson(response, 200, {
       ...status,
       taskExecution: {
