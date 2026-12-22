@@ -104,6 +104,6 @@ Endpoints autenticados con el token TLS del agente:
 - `DELETE /v1/dsh/tasks/{id}`: cancelar la tarea cerrando el runtime DSH.
 - `GET /v1/dsh/tasks/{id}/diff`: diff de archivos versionados y estado de archivos no rastreados.
 
-Cada tarea descarga un repositorio público en un workspace temporal y comprueba que el checkout coincide exactamente con el SHA solicitado. No se hace push, commit ni merge. Solo se permite una tarea DSH activa. El home de DSH y el workspace deben estar separados. El diff incluye cambios versionados y vistas previas limitadas de archivos nuevos de texto (hasta 32 KiB totales); los binarios se identifican sin transmitir su contenido y los symlinks se omiten.
+Cada tarea descarga un repositorio público en un workspace temporal y comprueba que el checkout coincide exactamente con el SHA solicitado. No se hace push, commit ni merge. Solo se permite una tarea DSH activa. El home de DSH y el workspace deben estar separados. El diff incluye cambios versionados y vistas previas limitadas de archivos nuevos de texto (hasta 16 KiB totales); los binarios se identifican sin transmitir su contenido y los symlinks se omiten.
 
 La cancelación cierra el proceso SDK. Las tareas y workspaces temporales se conservan hasta 24 horas para permitir inspección y luego se limpian. La API sigue siendo experimental: no la expongas a Internet ni uses repositorios o plugins no confiables sin una revisión adicional.
