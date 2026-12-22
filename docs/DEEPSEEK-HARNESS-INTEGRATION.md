@@ -93,3 +93,12 @@ Se añadió un primer adaptador de preflight en `pc-agent/src/dsh-adapter.mjs` y
 Este preflight es deliberadamente de solo lectura: por defecto DSH permanece desactivado; cuando se habilita, verifica la versión de Node y ejecuta únicamente `dsh --version`. No instala ni inicia DSH, no consulta claves y no ejecuta tareas. El estado `ready-for-configuration` solo significa que se encontró el CLI con Node compatible.
 
 La integración funcional con `@deepseek-ai/dsh-sdk-client` queda como el siguiente bloque: crear tareas sobre workspaces temporales fijados a SHA, manejar aprobaciones desde Android, guardar los resultados como diff y someterlos a revisión humana antes de cualquier merge.
+
+
+## Primer ejecutor SDK (opt-in)
+
+Se añadió `pc-agent/src/dsh-sdk-runner.mjs`, un wrapper de una sola tarea sobre `DeepSeekHarness`. Usa el perfil oficial `sdk`, un `cwd` de workspace y un `dshHome` aislado explícitos, y limita el prompt a 20 000 caracteres y la espera a 30 minutos por defecto.
+
+Las solicitudes `approval/request` se rechazan por defecto. Solo se concede una operación si el integrador proporciona un callback `onApproval` y este devuelve explícitamente `true`; cada concesión es `allowed-once`, no permanente. El entorno del subproceso se construye con una lista permitida de variables y no hereda indiscriminadamente todas las variables del agente. El runner cierra el runtime en un bloque `finally`.
+
+**Límite actual:** este módulo es el núcleo ejecutor y todavía no está expuesto como endpoint Android-PC. Aún falta el administrador de tareas, la creación del checkout temporal fijado a SHA, el canal de aprobación desde Android, la cancelación visible y la generación/revisión del diff. No debe llamarse con un directorio personal ni con un checkout de trabajo del usuario; el siguiente bloque conectará el runner únicamente a workspaces desechables creados por el agente.
