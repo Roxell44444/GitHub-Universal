@@ -26,3 +26,9 @@ test("DSH task runner rejects empty or oversized prompts before loading the SDK"
     /1 to 20000 characters/
   );
 });
+
+
+test("published DeepSeek SDK dependency exports the expected runner", async () => {
+  const sdk = await import("@deepseek-ai/dsh-sdk-client");
+  assert.equal(typeof sdk.DeepSeekHarness, "function");
+});
