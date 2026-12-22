@@ -957,6 +957,13 @@ private fun RunScreen(
                         Text("Tarea " + task.id.take(8) + " · " + task.status, fontWeight = FontWeight.SemiBold)
                         Text("Eventos recibidos: " + task.eventCount + (task.lastEvent?.let { " · " + it } ?: ""),
                             style = MaterialTheme.typography.labelSmall)
+                        if (!task.supportsInteractiveApprovals) {
+                            Text(
+                                "Esta versión publicada del SDK no ofrece aprobación interactiva desde Android. Las operaciones que necesiten permiso se rechazarán; las acciones permitidas por workspace-write podrán continuar.",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                         if (task.error != null) {
                             Text(task.error ?: "", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                         }
