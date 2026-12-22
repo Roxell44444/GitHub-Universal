@@ -38,9 +38,9 @@ export async function runDeepSeekHarnessTask(options = {}) {
     shutdownTimeoutMs: 2_000
   });
 
-  options.onHarness?.(harness);
   try {
-    await harness.client.start();
+    options.onHarness?.(harness);
+    harness.client.start();
     harness.client.onRequest(async (method, params) => {
       if (method !== "approval/request") {
         return { outcome: "rejected" };
