@@ -990,7 +990,10 @@ private fun RunScreen(
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = ::loadDeepSeekDiff, enabled = !dshBusy) { Text("Revisar cambios") }
+                            TextButton(
+                                onClick = ::loadDeepSeekDiff,
+                                enabled = !dshBusy && task.status in setOf("completed", "failed", "cancelled")
+                            ) { Text("Revisar cambios") }
                             if (task.status in setOf("queued", "preparing", "running")) {
                                 TextButton(onClick = ::cancelDeepSeekTask, enabled = !dshBusy) { Text("Cancelar") }
                             }
