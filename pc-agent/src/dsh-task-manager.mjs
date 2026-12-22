@@ -126,16 +126,16 @@ export class DshTaskManager {
     const root = path.join(process.env.GHU_AGENT_HOME || path.join(os.homedir(), ".github-universal-agent"), "dsh-tasks");
     const workspace = path.join(root, task.id, "workspace");
     const dshHome = path.resolve(process.env.GHU_DSH_HOME);
-    const dshToWorkspace = path.relative(dshHome, workspace);
-    const workspaceToDsh = path.relative(workspace, dshHome);
-    if ((!dshToWorkspace.startsWith(".." + path.sep) && dshToWorkspace !== ".." && !path.isAbsolute(dshToWorkspace)) ||
-        (!workspaceToDsh.startsWith(".." + path.sep) && workspaceToDsh !== ".." && !path.isAbsolute(workspaceToDsh))) {
-      throw new Error("DeepSeek Harness home and task workspace must be separate directories.");
-    }
-    fs.mkdirSync(workspace, { recursive: true, mode: 0o700 });
     task.workspace = workspace;
     task.status = "preparing";
     try {
+      const dshToWorkspace = path.relative(dshHome, workspace);
+      const workspaceToDsh = path.relative(workspace, dshHome);
+      if ((!dshToWorkspace.startsWith(".." + path.sep) && dshToWorkspace !== ".." && !path.isAbsolute(dshToWorkspace)) ||
+          (!workspaceToDsh.startsWith(".." + path.sep) && workspaceToDsh !== ".." && !path.isAbsolute(workspaceToDsh))) {
+        throw new Error("DeepSeek Harness home and task workspace must be separate directories.");
+      }
+      fs.mkdirSync(workspace, { recursive: true, mode: 0o700 });
       await run("git", ["init", "--quiet"], workspace, 120_000, task);
       await run("git", ["-c", "protocol.file.allow=never", "remote", "add", "origin", "https://github.com/" + task.repo + ".git"], workspace, 120_000, task);
       await run("git", ["-c", "protocol.file.allow=never", "fetch", "--depth=1", "--no-recurse-submodules", "origin", task.sha], workspace, 180_000, task);
