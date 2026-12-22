@@ -753,7 +753,7 @@ async function handleRequest(request, response, manager, dshManager, token) {
     }
   }
 
-  const dshTaskMatch = url.pathname.match(/^\\/v1\\/dsh\\/tasks\\/([a-f0-9-]{36})$/);
+  const dshTaskMatch = url.pathname.match(/^\/v1\/dsh\/tasks\/([a-f0-9-]{36})$/);
   if (dshTaskMatch && request.method === "GET") {
     const task = dshManager.get(dshTaskMatch[1]);
     return task ? sendJson(response, 200, task) : sendJson(response, 404, { error: "DeepSeek task not found" });
@@ -763,13 +763,13 @@ async function handleRequest(request, response, manager, dshManager, token) {
     return task ? sendJson(response, 200, task) : sendJson(response, 404, { error: "DeepSeek task not found" });
   }
 
-  const dshDiffMatch = url.pathname.match(/^\\/v1\\/dsh\\/tasks\\/([a-f0-9-]{36})\\/diff$/);
+  const dshDiffMatch = url.pathname.match(/^\/v1\/dsh\/tasks\/([a-f0-9-]{36})\/diff$/);
   if (dshDiffMatch && request.method === "GET") {
     const diff = await dshManager.diff(dshDiffMatch[1]);
     return diff !== null ? sendJson(response, 200, diff) : sendJson(response, 404, { error: "DeepSeek task workspace not found" });
   }
 
-  const dshApprovalMatch = url.pathname.match(/^\\/v1\\/dsh\\/tasks\\/([a-f0-9-]{36})\\/approvals\\/([a-f0-9-]{36})$/);
+  const dshApprovalMatch = url.pathname.match(/^\/v1\/dsh\/tasks\/([a-f0-9-]{36})\/approvals\/([a-f0-9-]{36})$/);
   if (dshApprovalMatch && request.method === "POST") {
     try {
       const input = await readJson(request);
