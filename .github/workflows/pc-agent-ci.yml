@@ -31,3 +31,4 @@ jobs:
         run: |
           node --check src/agent.mjs
           node --check src/dsh-adapter.mjs
+          node --check src/dsh-sdk-runner.mjs
