@@ -236,7 +236,7 @@ export class DshTaskManager {
       const output = await run("git", ["-c", "diff.external=", "-c", "core.pager=cat", "diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD"], task.workspace, 30_000);
       const status = await run("git", ["status", "--short", "--untracked-files=normal"], task.workspace, 15_000);
       const names = (await run("git", ["ls-files", "--others", "--exclude-standard", "-z"], task.workspace, 15_000))
-        .split("\\0").filter(Boolean).slice(0, MAX_NEW_FILES);
+        .split("\0").filter(Boolean).slice(0, MAX_NEW_FILES);
       const newFiles = [];
       let remaining = MAX_NEW_FILE_BYTES;
       for (const name of names) {
