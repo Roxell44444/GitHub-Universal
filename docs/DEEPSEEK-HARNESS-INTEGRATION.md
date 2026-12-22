@@ -92,7 +92,7 @@ Se añadió un primer adaptador de preflight en `pc-agent/src/dsh-adapter.mjs` y
 
 Este preflight es deliberadamente de solo lectura: por defecto DSH permanece desactivado; cuando se habilita, verifica la versión de Node y ejecuta únicamente `dsh --version`. No instala ni inicia DSH, no consulta claves y no ejecuta tareas. El estado `ready-for-configuration` solo significa que se encontró el CLI con Node compatible.
 
-La integración funcional con `@deepseek-ai/dsh-sdk-client` queda como el siguiente bloque: crear tareas sobre workspaces temporales fijados a SHA, manejar aprobaciones desde Android, guardar los resultados como diff y someterlos a revisión humana antes de cualquier merge.
+El primer puente de tareas se implementó en `pc-agent/src/dsh-task-manager.mjs` y en los endpoints autenticados del agente. La interfaz Android, la entrega del contenido de archivos no rastreados y las pruebas end-to-end siguen pendientes.
 
 
 ## Primer ejecutor SDK (opt-in)
@@ -101,7 +101,7 @@ Se añadió `pc-agent/src/dsh-sdk-runner.mjs`, un wrapper de una sola tarea sobr
 
 Las solicitudes `approval/request` se rechazan por defecto. Solo se concede una operación si el integrador proporciona un callback `onApproval` y este devuelve explícitamente `true`; cada concesión es `allowed-once`, no permanente. El entorno del subproceso se construye con una lista permitida de variables y no hereda indiscriminadamente todas las variables del agente. El runner cierra el runtime en un bloque `finally`.
 
-**Límite actual:** este módulo es el núcleo ejecutor y todavía no está expuesto como endpoint Android-PC. Aún falta el administrador de tareas, la creación del checkout temporal fijado a SHA, el canal de aprobación desde Android, la cancelación visible y la generación/revisión del diff. No debe llamarse con un directorio personal ni con un checkout de trabajo del usuario; el siguiente bloque conectará el runner únicamente a workspaces desechables creados por el agente.
+**Límite de este módulo:** el runner está conectado al agente PC mediante el administrador de tareas. La pantalla Android para operar la API, la revisión del contenido de archivos nuevos y la prueba end-to-end siguen pendientes. No debe llamarse con un directorio personal ni con un checkout de trabajo del usuario.
 
 
 ## Puente PC Agent: tareas SDK y revisión de cambios
