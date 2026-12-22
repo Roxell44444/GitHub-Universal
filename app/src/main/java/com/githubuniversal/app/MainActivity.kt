@@ -1215,8 +1215,8 @@ private fun RunScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(repository?.fullName ?: "", fontWeight = FontWeight.SemiBold)
                     Text("Commit: " + (inspection?.commitSha ?: "").take(12))
-                    Text("DeepSeek podrá leer y modificar archivos en una copia temporal del repositorio. Las operaciones que requieran permiso se mostrarán para aprobación individual.")
-                    Text("El PC no hará push, commit ni merge. No uses repositorios ni plugins en los que no confíes.",
+                    Text("DeepSeek trabajará en una copia temporal y la política workspace-write restringirá las escrituras al workspace. Las operaciones que requieran permiso se mostrarán para aprobación individual.")
+                    Text("Importante: esta política no garantiza aislamiento de lecturas, red o procesos en todos los sistemas. Usa solo un PC/cuenta de prueba sin archivos personales ni credenciales; no lo habilites en tu cuenta habitual para repositorios no confiables. El PC no hará push, commit ni merge.",
                         color = MaterialTheme.colorScheme.error)
                 }
             },
