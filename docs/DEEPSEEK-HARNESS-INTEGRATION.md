@@ -1,0 +1,70 @@
+# Integración de DeepSeek Harness en GitHub Universal
+
+Estado: diseño técnico inicial; todavía no hay integración ejecutable ni APK con DSH.
+
+## Objetivo
+
+Añadir DeepSeek Harness (DSH) como motor de agentes de programación opcional para que GitHub Universal pueda delegarle tareas de análisis, modificación de código y pruebas, mientras conserva sus motores actuales de ejecución Android/PC.
+
+La colaboración con ChatGPT ocurre mediante el repositorio compartido: ChatGPT puede inspeccionar, planificar y revisar cambios a través de la integración GitHub disponible en su entorno; DSH ejecuta tareas en el PC del usuario y produce cambios verificables en una rama. No se presupone que ambos modelos puedan llamarse entre sí directamente ni que sus modelos se fusionen.
+
+## Hallazgos técnicos verificados
+
+- DSH es un harness de agentes open-source basado en Cordis y arquitectura de plugins.
+- La documentación del repositorio lo marca como developer preview y advierte de cambios incompatibles.
+- La vía documentada de inicio es Node.js con `npx @deepseek-ai/dsh web`; el Web UI usa loopback por defecto.
+- La guía de inicio consultada indica Node.js `^22.19.0` o `>=24.0.0`.
+- El aviso oficial SAFETY.md dice que no ha pasado auditoría de seguridad y que puede ejecutar código/comandos, cargar plugins de terceros y acceder a archivos, procesos, credenciales y red disponibles.
+- GitHub Universal ya tiene un agente PC autoalojado basado en Node.js 20+ y Docker, con TLS/token, confirmación por trabajo, límites de recursos, red desactivada por defecto y recogida limitada de artefactos.
+
+## Arquitectura propuesta
+
+1. **Android — panel de motores IA.** Añadir DSH como motor opcional, separado de los motores de ejecución de proyectos. Mostrar claramente si está desconectado, disponible o ejecutando una tarea.
+2. **PC — servicio DSH local.** Instalar/arrancar DSH en el PC del usuario, no dentro del APK. Mantenerlo bajo una cuenta sin privilegios y en un directorio de trabajo dedicado.
+3. **Puente local controlado.** Extender el PC Agent con un adaptador DSH. El adaptador solo debe invocar interfaces documentadas y estables (CLI/SDK/plugin oficial); no debe depender de endpoints privados del Web UI ni abrir el puerto de DSH a Internet.
+4. **Canal Android-PC.** Reutilizar el emparejamiento TLS con huella y token ya existente. Añadir endpoints específicos para consultar estado, enviar una tarea, consultar progreso, cancelar y obtener un diff/artefactos.
+5. **Repositorio y commits.** Cada tarea DSH debe operar sobre un checkout temporal fijado a un commit SHA, en una rama de trabajo. Entregar un diff para revisión; no escribir directamente en `main` ni fusionar automáticamente.
+6. **Revisión cruzada.** GitHub Universal presenta el diff, pruebas y logs. ChatGPT puede revisar la rama/PR a través del conector GitHub disponible en su entorno. Los cambios solo se integran después de revisión y aprobación del usuario.
+
+## Contrato mínimo del adaptador
+
+- `GET /v1/dsh/status`: disponibilidad, versión, proveedor/modelo configurado (sin revelar secretos) y capacidades.
+- `POST /v1/dsh/tasks`: objetivo, repositorio, commit SHA, rama temporal, límites y permisos explícitos.
+- `GET /v1/dsh/tasks/{id}`: estado, resumen y progreso.
+- `POST /v1/dsh/tasks/{id}/cancel`: cancelación.
+- `GET /v1/dsh/tasks/{id}/diff`: diff limitado y validado.
+- `GET /v1/dsh/tasks/{id}/artifacts`: manifiesto de artefactos con tamaño y SHA-256.
+
+Este contrato es una propuesta de GitHub Universal, no una afirmación de que DSH ya exponga esos endpoints.
+
+## Seguridad obligatoria
+
+- DSH debe ser opt-in; nunca instalarlo ni ejecutarlo silenciosamente.
+- No permitir que DSH acceda al directorio personal completo, claves SSH, tokens GitHub, credenciales del agente ni archivos Android privados.
+- Usar una cuenta del sistema sin privilegios y un workspace temporal dedicado; preferir VM/contendor desechable cuando esté disponible.
+- Revisar plugins DSH antes de instalarlos. No cargar plugins arbitrarios automáticamente.
+- Mantener las aprobaciones activadas para comandos, red, instalación de dependencias y escritura fuera del workspace.
+- No exponer el Web UI de DSH a la LAN ni a Internet. Loopback/SSH tunnel o puente autenticado con TLS.
+- El puente no debe reenviar secretos del PC o del teléfono al modelo. Redactar logs.
+- Límites de CPU, RAM, procesos, tiempo, tamaño de salida y cancelación.
+- No tratar el sandbox de DSH ni Docker como aislamiento absoluto.
+- Requerir confirmación del usuario antes de aceptar cambios, ejecutar pruebas con acceso a red o fusionar.
+
+## Coste y compatibilidad
+
+El código de DSH es open-source, pero eso no garantiza inferencia gratuita. El proveedor del modelo puede requerir una API key y cobrar por uso; un modelo local puede evitar ese coste de API, pero exige memoria, CPU/GPU y almacenamiento suficientes. La app debe mostrar el proveedor, el coste estimado si está disponible y la opción de no usar DSH.
+
+Android no debe intentar ejecutar el runtime completo de DSH. El teléfono será el panel de control; el PC propio será el anfitrión opcional. Si no hay PC compatible, la app debe explicarlo y mantener sus otros motores disponibles.
+
+## Fases de implementación
+
+1. Inspeccionar API/CLI/SDK actuales de DSH y fijar una versión concreta compatible; revisar SAFETY.md y licencias.
+2. Crear un prototipo del adaptador en el PC Agent, aislado y sin acceso a credenciales.
+3. Añadir pruebas de contrato, cancelación, desconexión, timeouts, límites y validación de diffs.
+4. Integrar el estado y flujo de tareas en Android con permisos explícitos y UX sencilla.
+5. Ejecutar pruebas en Windows, macOS y Linux donde Docker/Node estén disponibles; documentar límites.
+6. Hacer revisión de seguridad y compatibilidad antes de habilitarlo por defecto.
+
+## Criterio de aceptación
+
+La integración solo se considerará terminada cuando un usuario pueda emparejar un PC, comprobar DSH, enviar una tarea a una rama temporal, observar progreso, cancelar, revisar diff y pruebas, y aceptar o descartar los cambios sin exponer credenciales ni modificar `main` automáticamente.
