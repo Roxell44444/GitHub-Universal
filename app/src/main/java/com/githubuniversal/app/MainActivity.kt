@@ -1004,6 +1004,21 @@ private fun RunScreen(
                                 Text("Diff (archivos versionados)", fontWeight = FontWeight.SemiBold)
                                 Text(dshDiff!!.diff.take(12000), style = MaterialTheme.typography.bodySmall)
                             }
+                            if (dshDiff!!.newFiles.isNotEmpty()) {
+                                Text("Archivos nuevos", fontWeight = FontWeight.SemiBold)
+                                dshDiff!!.newFiles.forEach { file ->
+                                    Text(file.path, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                    when {
+                                        file.binary -> Text("Archivo binario · " + file.size + " bytes", style = MaterialTheme.typography.bodySmall)
+                                        file.content != null -> Text(file.content.take(2500), style = MaterialTheme.typography.bodySmall)
+                                        else -> Text("Contenido no disponible.", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    if (file.truncated) {
+                                        Text("Vista previa limitada por seguridad.", color = MaterialTheme.colorScheme.error,
+                                            style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
                             if (dshDiff!!.error != null) {
                                 Text(dshDiff!!.error ?: "", color = MaterialTheme.colorScheme.error)
                             }
