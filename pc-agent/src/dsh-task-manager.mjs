@@ -121,7 +121,7 @@ export class DshTaskManager {
       return;
     }
     this.active = true;
-    const root = path.join(process.env.GHU_AGENT_HOME || path.join(process.env.HOME || process.cwd(), ".github-universal-agent"), "dsh-tasks");
+    const root = path.join(process.env.GHU_AGENT_HOME || path.join(os.homedir(), ".github-universal-agent"), "dsh-tasks");
     const workspace = path.join(root, task.id, "workspace");
     const dshHome = path.resolve(process.env.GHU_DSH_HOME);
     const dshToWorkspace = path.relative(dshHome, workspace);
@@ -222,7 +222,7 @@ export class DshTaskManager {
     const task = this.tasks.get(taskId);
     if (!task?.workspace) return null;
     try {
-      const output = await run("git", ["-c", "diff.external=", "-c", "core.pager=cat", "diff", "--no-ext-diff", "--binary", "HEAD"], task.workspace, 30_000);
+      const output = await run("git", ["-c", "diff.external=", "-c", "core.pager=cat", "diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD"], task.workspace, 30_000);
       const status = await run("git", ["status", "--short", "--untracked-files=normal"], task.workspace, 15_000);
       return { diff: output.slice(0, MAX_DIFF_CHARS), status: status.slice(0, 32_000) };
     } catch (error) {
