@@ -23,6 +23,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
+      - name: Install PC agent dependencies
+        working-directory: pc-agent
+        run: npm install --ignore-scripts --no-audit --no-fund
       - name: Run PC agent tests
         working-directory: pc-agent
         run: npm test
