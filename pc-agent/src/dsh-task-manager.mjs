@@ -7,7 +7,7 @@ import { supportsDshNode } from "./dsh-adapter.mjs";
 
 const SHA_RE = /^[a-f0-9]{40}$/i;
 const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
-const MAX_TASKS = 2;
+const MAX_TASKS = 1;
 const MAX_DIFF_CHARS = 512 * 1024;
 const TASK_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -88,7 +88,7 @@ export class DshTaskManager {
       throw new Error("prompt must contain 1 to 20000 characters.");
     }
     const active = [...this.tasks.values()].filter((task) => ["queued", "preparing", "running"].includes(task.status)).length;
-    if (active >= MAX_TASKS) throw new Error("DeepSeek task queue is full.");
+    if (active >= MAX_TASKS) throw new Error("Another DeepSeek task is already active.");
     this.prune();
     const task = {
       id: crypto.randomUUID(), repo, sha, prompt: prompt.trim(),
@@ -209,7 +209,7 @@ export class DshTaskManager {
     const task = this.tasks.get(taskId);
     if (!task?.workspace) return null;
     try {
-      const output = await run("git", ["-c", "core.hooksPath=/dev/null", "-c", "core.pager=cat", "diff", "--no-ext-diff", "--binary", "HEAD"], task.workspace, 30_000);
+      const output = await run("git", ["-c", "diff.external=", "-c", "core.pager=cat", "diff", "--no-ext-diff", "--binary", "HEAD"], task.workspace, 30_000);
       return output.slice(0, MAX_DIFF_CHARS);
     } catch (error) {
       return "Unable to produce diff: " + String(error?.message || error);
