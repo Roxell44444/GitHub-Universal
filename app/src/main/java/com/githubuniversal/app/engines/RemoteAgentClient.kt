@@ -467,7 +467,7 @@ object RemoteAgentClient {
                     val item = files.optJSONObject(index) ?: continue
                     val relative = item.optString("path")
                     if (relative.isBlank() || relative.startsWith("/") ||
-                        relative.replace('\\\\', '/').split('/').any { it.isBlank() || it == "." || it == ".." }) continue
+                        relative.replace('\\', '/').split('/').any { it.isBlank() || it == "." || it == ".." }) continue
                     add(
                         RemoteDshNewFile(
                             path = relative,
