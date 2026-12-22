@@ -27,7 +27,7 @@ const HOME_DIR = process.env.GHU_AGENT_HOME || path.join(os.homedir(), ".github-
 const JOB_ROOT = path.join(HOME_DIR, "jobs");
 const ARTIFACT_ROOT = path.join(JOB_ROOT, "artifacts");
 const ARTIFACT_TTL_MS = 24 * 60 * 60 * 1000;
-const MAX_BODY_BYTES = 32 * 1024;
+const MAX_BODY_BYTES = 128 * 1024;
 const MAX_LOG_CHARS = 256 * 1024;
 const MAX_QUEUE = 3;
 
