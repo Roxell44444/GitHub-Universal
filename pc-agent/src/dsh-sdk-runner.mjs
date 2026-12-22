@@ -37,6 +37,7 @@ export async function runDeepSeekHarnessTask(options = {}) {
     cwd,
     dshHome,
     env,
+    approvalRequests: true,
     initializeTimeoutMs: 15_000,
     requestTimeoutMs: options.timeoutMs ?? 1_800_000,
     shutdownTimeoutMs: 2_000
