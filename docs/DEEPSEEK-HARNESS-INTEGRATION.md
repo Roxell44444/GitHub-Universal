@@ -116,7 +116,7 @@ Se incorporó `pc-agent/src/dsh-task-manager.mjs` y se conectó al servidor HTTP
 
 El administrador permite una tarea activa a la vez, descarga un repositorio público en un workspace temporal, verifica el SHA exacto y elimina el remote antes de iniciar DSH. No hace push, commit ni merge. Exige `GHU_DSH_ENABLED=true`, Node compatible y `GHU_DSH_HOME` apuntando a una carpeta dedicada ya configurada dentro del perfil del usuario; rechaza usar la carpeta personal completa, enlaces simbólicos y homes solapados con el workspace. El home DSH no debe contener otros datos personales.
 
-**Límites aún pendientes:** no se ha realizado una prueba end-to-end con una instalación real de DSH, un proveedor configurado y un PC Windows/macOS/Linux. El diff muestra archivos versionados y vistas previas limitadas de archivos nuevos de texto (32 KiB totales); los binarios se identifican pero no se transfieren. El SDK no hace push ni merge, y el usuario debe revisar los cambios en el workspace antes de incorporarlos al repositorio.
+**Límites aún pendientes:** no se ha realizado una prueba end-to-end con una instalación real de DSH, un proveedor configurado y un PC Windows/macOS/Linux. El diff muestra archivos versionados y vistas previas limitadas de archivos nuevos de texto (16 KiB totales); los binarios se identifican pero no se transfieren. El SDK no hace push ni merge, y el usuario debe revisar los cambios en el workspace antes de incorporarlos al repositorio.
 
 
 ## Aislamiento real del runtime
