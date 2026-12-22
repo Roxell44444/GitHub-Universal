@@ -4,7 +4,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { runDeepSeekHarnessTask } from "./dsh-sdk-runner.mjs";
-import { supportsDshNode } from "./dsh-adapter.mjs";
+import { inspectDeepSeekHarness, supportsDshNode } from "./dsh-adapter.mjs";
 
 const SHA_RE = /^[a-f0-9]{40}$/i;
 const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
@@ -59,6 +59,7 @@ function publicTask(task) {
     completedAt: task.completedAt || null, error: task.error || null,
     finalResponse: task.finalResponse || "", finishReason: task.finishReason || null,
     eventCount: task.eventCount || 0, lastEvent: task.lastEvent || null,
+    supportsInteractiveApprovals: task.supportsInteractiveApprovals === true,
     pendingApprovals: [...task.approvals.values()].filter((item) => item.status === "pending")
       .map(({ id, toolName, reason, createdAt }) => ({ id, toolName, reason, createdAt }))
   };
@@ -73,10 +74,11 @@ export class DshTaskManager {
     this.prune();
   }
 
-  availability() {
+  availability(preflight = inspectDeepSeekHarness()) {
     const home = process.env.GHU_DSH_HOME || "";
     if (process.env.GHU_DSH_ENABLED !== "true") return "DeepSeek Harness está desactivado en el agente PC.";
     if (!supportsDshNode(process.versions.node)) return "DeepSeek Harness requiere Node.js ^24.22.3 o >=26.13.1.";
+    if (!preflight.available) return preflight.message;
     if (!path.isAbsolute(home) || !fs.existsSync(home)) {
       return "Configura GHU_DSH_HOME con una carpeta absoluta de DeepSeek Harness ya configurada en el PC.";
     }
@@ -165,6 +167,7 @@ export class DshTaskManager {
       });
       if (!task.cancelled) {
         task.finalResponse = result.finalResponse;
+        task.supportsInteractiveApprovals = result.supportsInteractiveApprovals === true;
         task.finishReason = result.finishReason;
         task.status = result.finishReason === "error" ? "failed" : "completed";
         if (task.status === "failed") task.error = "DeepSeek Harness reported a failed turn.";
