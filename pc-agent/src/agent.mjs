@@ -10,9 +10,8 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 import { validateJobRequest } from "./validation.mjs";
-import { inspectDeepSeekHarness } from "./dsh-adapter.mjs";
+import { inspectDeepSeekHarness, supportsDshNode } from "./dsh-adapter.mjs";
 import { DshTaskManager } from "./dsh-task-manager.mjs";
-import { supportsDshNode } from "./dsh-adapter.mjs";
 import { RUNTIMES, createRuntimeCommand, detectRuntimeCommand, buildDockerArgs } from "./runtime-catalog.mjs";
 import { selectLinuxReleaseAsset, createReleaseRuntime } from "./release-assets.mjs";
 import {
