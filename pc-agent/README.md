@@ -79,7 +79,7 @@ Para habilitar la detección en el PC:
 Endpoint autenticado:
 - `GET /v1/dsh/status`: indica si DSH está desactivado, si falta Node compatible, si no se encuentra el CLI o si está listo para configuración.
 
-Este primer adaptador solo ejecuta `dsh --version`; no arranca agentes, no instala plugins, no lee claves de proveedor y no ejecuta código de repositorios. El estado `ready-for-configuration` no significa que el modelo/proveedor esté configurado ni que las tareas de programación estén habilitadas.
+El preflight solo ejecuta `dsh --version`; no arranca agentes, no instala plugins ni ejecuta código de repositorios. Se añadió además un runner SDK experimental (`src/dsh-sdk-runner.mjs`) basado en `@deepseek-ai/dsh-sdk-client` 0.3.0-rc.4. Este runner requiere un workspace temporal absoluto y un `dshHome` aislado; las aprobaciones se rechazan por defecto y solo se permiten una vez mediante un callback explícito. Todavía no está expuesto como endpoint Android-PC ni crea por sí mismo el checkout temporal. El estado `ready-for-configuration` no significa que el modelo/proveedor esté configurado ni que las tareas estén habilitadas.
 
 ### Siguiente integración
 
