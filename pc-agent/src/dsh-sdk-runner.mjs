@@ -22,6 +22,7 @@ export async function runDeepSeekHarnessTask(options = {}) {
 
   const { DeepSeekHarness } = await import("@deepseek-ai/dsh-sdk-client");
   const env = {};
+  env.DSH_PERMISSION_MODE = "workspace-write";
   for (const name of ["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL"]) {
     if (process.env[name]) env[name] = process.env[name];
   }
