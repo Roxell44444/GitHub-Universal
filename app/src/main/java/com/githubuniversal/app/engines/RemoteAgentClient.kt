@@ -66,6 +66,7 @@ data class RemoteDshTask(
     val error: String?,
     val eventCount: Int,
     val lastEvent: String?,
+    val supportsInteractiveApprovals: Boolean,
     val pendingApprovals: List<RemoteDshApproval>
 )
 
@@ -514,6 +515,7 @@ object RemoteAgentClient {
             error = json.optString("error").takeUnless { it == "null" || it.isBlank() },
             eventCount = json.optInt("eventCount"),
             lastEvent = json.optString("lastEvent").takeUnless { it == "null" || it.isBlank() },
+            supportsInteractiveApprovals = json.optBoolean("supportsInteractiveApprovals"),
             pendingApprovals = pending
         )
     }
