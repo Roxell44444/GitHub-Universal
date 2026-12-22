@@ -931,7 +931,7 @@ private fun RunScreen(
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("DeepSeek Harness · agente de programación", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        dshStatus?.message ?: "Consultando la disponibilidad del motor en el PC.",
+                        dshStatus?.message ?: "El agente está conectado, pero no se pudo consultar el estado de DeepSeek. Actualiza el agente PC y comprueba su configuración.",
                         style = MaterialTheme.typography.bodySmall,
                         color = if (dshStatus?.taskExecutionAvailable == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
