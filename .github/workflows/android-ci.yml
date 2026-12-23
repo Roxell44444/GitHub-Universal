@@ -21,6 +21,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Set up Node.js for PC agent tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install PC agent dependencies
+        working-directory: pc-agent
+        run: npm install --ignore-scripts --no-audit --no-fund
+
       - name: Validate PC agent JavaScript and security tests
         run: |
           node --check pc-agent/src/agent.mjs
