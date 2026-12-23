@@ -55,6 +55,10 @@ export async function publishDshWorkspace({ repo, sha, workspace, taskId, token 
     throw new Error("Repositorio, SHA o identificador de tarea no válido.");
   }
 
+  // Validate the entire workspace before making any GitHub API calls.
+  // This prevents secret-like paths or symlinks from reaching the publisher API.
+  const files = collectFiles(workspace);
+
   const [owner, name] = repo.split("/");
   const headers = {
     Accept: "application/vnd.github+json",
@@ -89,7 +93,6 @@ export async function publishDshWorkspace({ repo, sha, workspace, taskId, token 
   const original = new Map((baseTree.tree || [])
     .filter((entry) => entry.type === "blob")
     .map((entry) => [entry.path, entry.sha]));
-  const files = collectFiles(workspace);
   const current = new Set(files.map((file) => file.path));
   const entries = [];
 
