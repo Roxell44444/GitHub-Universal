@@ -45,13 +45,13 @@ El preflight no inicia un agente ni ejecuta código del repositorio. El agente n
 - `GET /v1/dsh/tasks/{id}`: estado, respuesta y aprobaciones pendientes si el SDK las expone.
 - `POST /v1/dsh/tasks/{id}/approvals/{approvalId}`: decisión de aprobación de una sola operación, solo si el runtime la solicita.
 - `DELETE /v1/dsh/tasks/{id}`: cancela la tarea cerrando el runtime.
-- `GET /v1/dsh/tasks/{id}/diff`: diff versionado, estado y previsualizaciones acotadas de archivos nuevos.
+- `GET /v1/dsh/tasks/{id}/diff`: diff versionado, estado y previsualizaciones acotadas de archivos nuevos.\n- `POST /v1/dsh/tasks/{id}/publish`: publica los cambios completados en una rama nueva de GitHub; requiere `{"confirm":true}` y `GHU_GITHUB_TOKEN`.
 
-Cada tarea descarga un repositorio público en un workspace temporal, verifica el SHA solicitado y elimina el remote antes de ejecutar DSH. Solo se permite una tarea DSH activa. No se hace push, commit ni merge.
+Cada tarea descarga un repositorio público en un workspace temporal, verifica el SHA solicitado y elimina el remote antes de ejecutar DSH. Solo se permite una tarea DSH activa. La publicación es una operación separada que requiere confirmación desde Android: crea una rama `dsh/task-XXXXXXXX` a partir del SHA original y no modifica `main`, no crea un merge ni hace push de la carpeta `.git` local. ChatGPT puede revisar el código publicado en esa rama mediante el conector GitHub.
 
 La revisión devuelve un máximo de 16 KiB de diff, 16 KiB agregados de vistas previas de archivos nuevos de texto y 16 KiB de estado. Los binarios se identifican sin transmitir su contenido; los symlinks se omiten. La limpieza de workspaces caducados se ejecuta periódicamente y al crear tareas nuevas.
 
-## Seguridad: limitaciones importantes
+## Publicación controlada en GitHub\n\nPara habilitar la publicación, configura `GHU_GITHUB_TOKEN` en el entorno del agente PC con un token fine-grained limitado al repositorio público correspondiente y permiso **Contents: Read and write** (Metadata: Read es automático). No introduzcas el token en Android ni en el prompt de DeepSeek. El runner de DSH recibe una lista de variables de entorno permitidas y no hereda `GHU_GITHUB_TOKEN`.\n\nLa publicación exige una tarea completada y una confirmación explícita en Android. Se crea una rama independiente `dsh/task-XXXXXXXX`; no se crea PR ni se fusiona nada automáticamente. El publicador compara contra el árbol del SHA original mediante GitHub API, limita la carga a 500 archivos y 15 MiB, rechaza symlinks y rutas con `.git`, `.env`, claves o certificados. Los repositorios privados no se admiten. Revisa siempre los cambios antes de incorporarlos: ningún filtro automático puede garantizar que el contenido del código esté libre de secretos. La rama será pública.\n\n## Seguridad: limitaciones importantes
 
 El runner fija `DSH_PERMISSION_MODE=workspace-write`, limita el entorno del subproceso y establece `HOME`/`USERPROFILE` al workspace. La política `workspace-write` limita las escrituras, pero no confina de forma equivalente las lecturas, la red o la visibilidad de procesos en todos los sistemas. Por tanto, el workspace temporal y el home DSH separado **no equivalen a aislamiento fuerte**.
 
