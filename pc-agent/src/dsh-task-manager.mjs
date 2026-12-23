@@ -233,7 +233,18 @@ export class DshTaskManager {
     return task ? publicTask(task) : null;
   }
 
-  async publish(taskId) {\n    const task = this.tasks.get(taskId);\n    if (!task) return null;\n    if (task.status !== "completed") throw new Error("Solo se pueden publicar tareas DeepSeek completadas correctamente.");\n    if (task.published) throw new Error("Esta tarea ya fue publicada en GitHub.");\n    if (!task.workspace || !fs.existsSync(task.workspace)) throw new Error("El workspace de DeepSeek ya no está disponible.");\n    const result = await publishDshWorkspace({ repo: task.repo, sha: task.sha, workspace: task.workspace, taskId: task.id });\n    task.published = result;\n    return result;\n  }\n\n  async diff(taskId) {
+  async publish(taskId) {
+    const task = this.tasks.get(taskId);
+    if (!task) return null;
+    if (task.status !== "completed") throw new Error("Solo se pueden publicar tareas DeepSeek completadas correctamente.");
+    if (task.published) throw new Error("Esta tarea ya fue publicada en GitHub.");
+    if (!task.workspace || !fs.existsSync(task.workspace)) throw new Error("El workspace de DeepSeek ya no está disponible.");
+    const result = await publishDshWorkspace({ repo: task.repo, sha: task.sha, workspace: task.workspace, taskId: task.id });
+    task.published = result;
+    return result;
+  }
+
+  async diff(taskId) {
     const task = this.tasks.get(taskId);
     if (!task?.workspace) return null;
     if (["queued", "preparing", "running"].includes(task.status)) {
