@@ -738,6 +738,7 @@ async function handleRequest(request, response, manager, dshManager, token) {
         available: taskUnavailable === null,
         enabled: process.env.GHU_DSH_ENABLED === "true",
         configuredHome: Boolean(process.env.GHU_DSH_HOME),
+        publishingAvailable: Boolean(process.env.GHU_GITHUB_TOKEN),
         nodeSupported: supportsDshNode(process.versions.node),
         message: taskUnavailable || "El ejecutor SDK está configurado; las tareas se ejecutan en workspaces temporales y requieren aprobación individual."
       }
@@ -767,6 +768,18 @@ async function handleRequest(request, response, manager, dshManager, token) {
   if (dshDiffMatch && request.method === "GET") {
     const diff = await dshManager.diff(dshDiffMatch[1]);
     return diff !== null ? sendJson(response, 200, diff) : sendJson(response, 404, { error: "DeepSeek task workspace not found" });
+  }
+
+  const dshPublishMatch = url.pathname.match(/^\/v1\/dsh\/tasks\/([a-f0-9-]{36})\/publish$/);
+  if (dshPublishMatch && request.method === "POST") {
+    try {
+      const input = await readJson(request);
+      if (input.confirm !== true) throw new Error("La publicación requiere confirmación explícita.");
+      const result = await dshManager.publish(dshPublishMatch[1]);
+      return result ? sendJson(response, 201, result) : sendJson(response, 404, { error: "DeepSeek task not found" });
+    } catch (error) {
+      return sendJson(response, 400, { error: String(error?.message || error) });
+    }
   }
 
   const dshApprovalMatch = url.pathname.match(/^\/v1\/dsh\/tasks\/([a-f0-9-]{36})\/approvals\/([a-f0-9-]{36})$/);
