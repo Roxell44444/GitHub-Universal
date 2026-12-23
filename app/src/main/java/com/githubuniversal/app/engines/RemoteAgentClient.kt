@@ -46,7 +46,8 @@ data class RemoteDshStatus(
     val enabled: Boolean,
     val state: String,
     val message: String,
-    val taskExecutionAvailable: Boolean
+    val taskExecutionAvailable: Boolean,
+    val publishingAvailable: Boolean
 )
 
 data class RemoteDshApproval(
@@ -405,7 +406,8 @@ object RemoteAgentClient {
                 state = json.optString("state", "unknown"),
                 message = task?.optString("message")?.takeUnless { it.isBlank() || it == "null" }
                     ?: json.optString("message", "Estado de DeepSeek no disponible."),
-                taskExecutionAvailable = task?.optBoolean("available") == true
+                taskExecutionAvailable = task?.optBoolean("available") == true,
+                publishingAvailable = task?.optBoolean("publishingAvailable") == true
             )
         }
 
