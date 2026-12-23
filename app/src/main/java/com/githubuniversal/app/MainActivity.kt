@@ -717,6 +717,7 @@ private fun RunScreen(
                 )
                 dshTask = task
                 dshDiff = null
+                dshPublishedUrl = null
                 dshMessage = "Tarea enviada a DeepSeek Harness en el PC."
             } catch (exception: Exception) {
                 dshMessage = exception.message ?: "No se pudo enviar la tarea a DeepSeek."
@@ -955,6 +956,13 @@ private fun RunScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = if (dshStatus?.taskExecutionAvailable == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (dshStatus?.publishingAvailable != true) {
+                        Text(
+                            "Publicación en GitHub desactivada: configura GHU_GITHUB_TOKEN en el PC con permiso Contents: Read and write. No introduzcas ese token en la app ni en DeepSeek.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                     OutlinedTextField(
                         value = dshPrompt,
                         onValueChange = { dshPrompt = it },
