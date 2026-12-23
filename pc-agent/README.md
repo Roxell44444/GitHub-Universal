@@ -98,6 +98,14 @@ Cada tarea trabaja sobre una copia temporal del commit fijado. No hace push, com
 
 La integración detecta en tiempo de ejecución si el SDK publicado ofrece el manejador `client.onRequest`. Si no lo ofrece, Android informa de esa limitación y las operaciones que requieran aprobación interactiva no se muestran como aprobables. No se debe asumir que la aprobación desde el teléfono funciona hasta verificar una versión publicada compatible y completar una prueba end-to-end.
 
+### Publicación controlada en GitHub
+
+Para habilitar la publicación, configura `GHU_GITHUB_TOKEN` en el entorno del agente PC con un token fine-grained limitado al repositorio público y permiso **Contents: Read and write**. Metadata: Read es automático. No introduzcas el token en Android ni en el prompt de DeepSeek; el runner DSH no hereda esa variable.
+
+Cuando una tarea termina correctamente, Android permite confirmar una publicación que crea una rama nueva `dsh/task-XXXXXXXX` desde el SHA original. No modifica `main`, no crea un merge ni hace push de la carpeta `.git` local. La rama puede revisarse con el conector GitHub de ChatGPT.
+
+El publicador solo acepta repositorios públicos, rechaza symlinks y rutas de secretos conocidas (`.env`, claves y certificados), y limita cada publicación a 500 archivos y 15 MiB. Aun así, revisa manualmente el contenido: no se puede garantizar que un secreto no esté escrito dentro de un archivo de código. La rama publicada es pública.
+
 ### Seguridad
 
 El runner fija `DSH_PERMISSION_MODE=workspace-write` y limita variables del entorno. Esa política restringe escrituras al workspace, pero no confina de igual forma lecturas, red o procesos en todos los sistemas. Por tanto, la copia temporal y el home DSH dedicado no constituyen aislamiento fuerte.
