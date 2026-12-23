@@ -4,6 +4,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { runDeepSeekHarnessTask } from "./dsh-sdk-runner.mjs";
+import { publishDshWorkspace } from "./dsh-github-publisher.mjs";
 import { inspectDeepSeekHarness, supportsDshNode } from "./dsh-adapter.mjs";
 
 const SHA_RE = /^[a-f0-9]{40}$/i;
