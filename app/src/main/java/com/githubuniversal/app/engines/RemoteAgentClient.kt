@@ -458,7 +458,7 @@ object RemoteAgentClient {
             parseDshTask(request(config, "DELETE", "/v1/dsh/tasks/" + taskId, authenticated = true))
         }
 
-    suspend fun getDshDiff(config: RemoteAgentConfig, taskId: String): RemoteDshDiff =
+    suspend fun publishDshTask(config: RemoteAgentConfig, taskId: String): JSONObject =\n        withContext(Dispatchers.IO) {\n            require(taskId.matches(Regex("^[a-f0-9-]{36}$"))) { "Identificador de tarea no válido." }\n            val body = JSONObject().put("confirm", true)\n            request(config, "POST", "/v1/dsh/tasks/" + taskId + "/publish", body, authenticated = true)\n        }\n\n    suspend fun getDshDiff(config: RemoteAgentConfig, taskId: String): RemoteDshDiff =
         withContext(Dispatchers.IO) {
             require(taskId.matches(Regex("^[a-f0-9-]{36}$"))) { "Identificador de tarea no válido." }
             val json = request(config, "GET", "/v1/dsh/tasks/" + taskId + "/diff", authenticated = true)
