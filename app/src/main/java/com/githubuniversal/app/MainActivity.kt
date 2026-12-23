@@ -518,6 +518,8 @@ private fun RunScreen(
     var dshBusy by remember { mutableStateOf(false) }
     var dshMessage by remember { mutableStateOf<String?>(null) }
     var dshConfirmation by remember { mutableStateOf(false) }
+    var dshPublishConfirmation by remember { mutableStateOf(false) }
+    var dshPublishedUrl by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(remoteConfig, remoteJob?.id) {
         val config = remoteConfig
@@ -771,6 +773,24 @@ private fun RunScreen(
         }
     }
 
+    fun publishDeepSeekTask() {
+        val config = remoteConfig ?: return
+        val task = dshTask ?: return
+        scope.launch {
+            dshBusy = true
+            dshMessage = null
+            try {
+                val result = RemoteAgentClient.publishDshTask(config, task.id)
+                dshPublishedUrl = result.optString("url").takeUnless { it.isBlank() || it == "null" }
+                dshMessage = "Cambios publicados en la rama " + result.optString("branch") + ". Ya se pueden revisar desde GitHub."
+            } catch (exception: Exception) {
+                dshMessage = exception.message ?: "No se pudieron publicar los cambios."
+            } finally {
+                dshBusy = false
+            }
+        }
+    }
+
     fun executeAutomatically() {
         val selectedRepository = repository ?: return
         val selectedInspection = inspection ?: return
@@ -1003,7 +1023,13 @@ private fun RunScreen(
                             ) { Text("Revisar cambios") }
                             if (task.status in setOf("queued", "preparing", "running")) {
                                 TextButton(onClick = ::cancelDeepSeekTask, enabled = !dshBusy) { Text("Cancelar") }
+                            } else if (task.status == "completed" && dshStatus?.publishingAvailable == true && dshPublishedUrl == null) {
+                                TextButton(onClick = { dshPublishConfirmation = true }, enabled = !dshBusy) { Text("Publicar rama para revisión") }
                             }
+                        }
+                        if (dshPublishedUrl != null) {
+                            Text("Rama publicada: " + dshPublishedUrl, color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.bodySmall)
                         }
                         if (dshDiff != null) {
                             Text("Archivos modificados", fontWeight = FontWeight.SemiBold)
@@ -1039,7 +1065,7 @@ private fun RunScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text(
-                        "DeepSeek trabaja en una copia temporal del commit seleccionado. No hace push, commit ni merge. Revisa siempre los cambios antes de incorporarlos.",
+                        "DeepSeek trabaja en una copia temporal. Solo se publica en GitHub cuando confirmas; se crea una rama separada, nunca se modifica main ni se fusiona automáticamente.",
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -1253,6 +1279,30 @@ private fun RunScreen(
             },
             dismissButton = {
                 TextButton(onClick = { dshConfirmation = false }) { Text("Cancelar") }
+            }
+        )
+    }
+
+    if (dshPublishConfirmation) {
+        AlertDialog(
+            onDismissRequest = { dshPublishConfirmation = false },
+            title = { Text("Publicar cambios en GitHub") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Se creará una rama nueva en el repositorio público " + (dshTask?.repo ?: "") + ".")
+                    Text("Se enviarán los archivos modificados por DeepSeek para que puedan revisarse desde ChatGPT y GitHub.")
+                    Text("No se modifica main ni se fusiona nada. Comprueba que el código no contiene contraseñas, claves, tokens, datos privados ni archivos sensibles. La publicación es visible públicamente.",
+                        color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    dshPublishConfirmation = false
+                    publishDeepSeekTask()
+                }) { Text("Publicar rama") }
+            },
+            dismissButton = {
+                TextButton(onClick = { dshPublishConfirmation = false }) { Text("Cancelar") }
             }
         )
     }
