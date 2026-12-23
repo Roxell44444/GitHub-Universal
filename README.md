@@ -12,6 +12,7 @@ GitHub Universal es una plataforma Android orientada a **ejecutar herramientas y
 - Ejecución local de un solo paso en Termux: descarga commit fijado, prepara runtime/dependencias habituales y lanza el proyecto.
 - Envío al agente PC con detección automática, argumentos opcionales y seguimiento del resultado.
 - Agente PC autoalojado que prepara y ejecuta proyectos CLI en contenedores con límites de recursos.
+- Integración experimental opcional con DeepSeek Harness desde el PC: tareas sobre commits fijados, aprobaciones individuales, cancelación y revisión de diffs desde Android.
 - Preparación opcional de dependencias mediante adaptadores de paquetes, solo con autorización de red.
 - Consulta y descarga de archivos generados, con validación de rutas, tamaño y SHA-256.
 - Pruebas Kotlin/Node y compilación de APK mediante GitHub Actions.

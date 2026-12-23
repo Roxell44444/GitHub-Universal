@@ -63,3 +63,53 @@ Los jobs especifican repo, commit SHA, args, timeout, RAM, CPU y permiso de red.
 - node --check src/agent.mjs
 
 Las pruebas verifican el validador, comandos allowlisted, política Docker y filtrado/verificación de artefactos. No sustituyen una auditoría de seguridad ni pruebas en un PC real con Docker.
+
+
+## DeepSeek Harness (integración experimental)
+
+El agente PC incluye una integración opcional con DeepSeek Harness. El runtime se ejecuta en el PC; Android actúa como panel de control.
+
+### Requisitos y configuración
+
+- Node.js compatible con el runtime DSH.
+- Ejecuta `npm install` y luego `npm start` dentro de `pc-agent`. El script de npm añade los ejecutables locales al PATH.
+- Define `GHU_DSH_ENABLED=true`.
+- Define `GHU_DSH_HOME` como una carpeta absoluta dedicada, dentro del perfil del usuario, ya inicializada con el perfil `sdk` y el proveedor/modelo configurados.
+- Opcional: `GHU_DSH_BIN` para indicar la ruta absoluta al ejecutable `dsh`.
+
+Dependencias publicadas fijadas en `package.json`:
+- `@deepseek-ai/dsh-sdk-client@0.2.3-alpha.3`
+- `@deepseek-ai/dsh@0.2.3-alpha.3`
+
+La inferencia puede requerir una API key y tener coste. El software abierto no garantiza uso gratuito del modelo.
+
+### Endpoints autenticados
+
+- `GET /v1/dsh/status`: preflight y disponibilidad.
+- `POST /v1/dsh/tasks`: crea tarea con repositorio público, SHA completo y prompt.
+- `GET /v1/dsh/tasks/{id}`: estado y respuesta.
+- `POST /v1/dsh/tasks/{id}/approvals/{approvalId}`: decisión de aprobación si el SDK/runtime la expone.
+- `DELETE /v1/dsh/tasks/{id}`: cancela el runtime.
+- `GET /v1/dsh/tasks/{id}/diff`: diff versionado, estado y vistas previas limitadas de archivos nuevos.
+
+Cada tarea trabaja sobre una copia temporal del commit fijado. No hace push, commit ni merge. Solo se permite una tarea activa. Las vistas previas están limitadas; los binarios se identifican sin transferir contenido y los symlinks se omiten.
+
+### Compatibilidad de aprobaciones
+
+La integración detecta en tiempo de ejecución si el SDK publicado ofrece el manejador `client.onRequest`. Si no lo ofrece, Android informa de esa limitación y las operaciones que requieran aprobación interactiva no se muestran como aprobables. No se debe asumir que la aprobación desde el teléfono funciona hasta verificar una versión publicada compatible y completar una prueba end-to-end.
+
+### Publicación controlada en GitHub
+
+Para habilitar la publicación, configura `GHU_GITHUB_TOKEN` en el entorno del agente PC con un token fine-grained limitado al repositorio público y permiso **Contents: Read and write**. Metadata: Read es automático. No introduzcas el token en Android ni en el prompt de DeepSeek; el runner DSH no hereda esa variable.
+
+Cuando una tarea termina correctamente, Android permite confirmar una publicación que crea una rama nueva `dsh/task-XXXXXXXX` desde el SHA original. No modifica `main`, no crea un merge ni hace push de la carpeta `.git` local. La rama puede revisarse con el conector GitHub de ChatGPT.
+
+El publicador solo acepta repositorios públicos, rechaza symlinks y rutas de secretos conocidas (`.env`, claves y certificados), y limita cada publicación a 500 archivos y 15 MiB. Aun así, revisa manualmente el contenido: no se puede garantizar que un secreto no esté escrito dentro de un archivo de código. La rama publicada es pública.
+
+### Seguridad
+
+El runner fija `DSH_PERMISSION_MODE=workspace-write` y limita variables del entorno. Esa política restringe escrituras al workspace, pero no confina de igual forma lecturas, red o procesos en todos los sistemas. Por tanto, la copia temporal y el home DSH dedicado no constituyen aislamiento fuerte.
+
+Hasta ejecutar DSH bajo una cuenta del sistema separada o una VM/contenedor con montajes mínimos, usa solo un PC/cuenta de prueba sin datos personales, tokens GitHub, claves SSH ni otros secretos. No habilites DSH en tu cuenta habitual para repositorios no confiables. No expongas el puerto del agente a Internet.
+
+La integración permanece experimental, en una PR borrador, y todavía requiere pruebas reales en PC y Android antes de distribuir un APK.

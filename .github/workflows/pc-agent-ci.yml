@@ -1,0 +1,42 @@
+name: PC Agent CI
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["20", "24"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - name: Install PC agent dependencies
+        working-directory: pc-agent
+        run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Run PC agent tests
+        working-directory: pc-agent
+        run: npm test
+      - name: Verify DSH runtime on supported Node
+        if: matrix.node-version == '24'
+        working-directory: pc-agent
+        run: ./node_modules/.bin/dsh --version
+      - name: Check JavaScript syntax
+        working-directory: pc-agent
+        run: |
+          node --check src/agent.mjs
+          node --check src/dsh-adapter.mjs
+          node --check src/dsh-sdk-runner.mjs
+          node --check src/dsh-task-manager.mjs
